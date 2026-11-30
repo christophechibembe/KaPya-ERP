@@ -96,7 +96,7 @@ const EN = {
   'Vue de la performance et des mouvements de votre activité.': 'A view of your business performance and movements.',
   'Activité du jour': 'Today’s activity', 'Résumé de caisse du jour': 'Today’s cash summary', 'Opérations de la journée': 'Today’s operations',
   'Aujourd’hui': 'Today', '7 derniers jours': 'Last 7 days', 'Ce mois': 'This month', 'Période personnalisée': 'Custom period',
-  'Période': 'Period', 'Période affichée :': 'Period shown:', 'Actualiser': 'Refresh', 'Afficher': 'Show', 'Personnaliser': 'Customise',
+  'Période': 'Period', 'Période affichée :': 'Period shown:', 'Actualiser': 'Refresh', 'Actualiser · nouvelles données': 'Refresh · new data', 'Afficher': 'Show', 'Personnaliser': 'Customise',
   'Choisissez les blocs à afficher sur votre tableau de bord. Seuls les blocs autorisés pour votre rôle sont proposés.': 'Choose the blocks to show on your dashboard. Only blocks allowed for your role are offered.',
   'Bénéfice brut': 'Gross profit', 'Résultat net': 'Net result', 'Chiffre d’affaires': 'Revenue', 'Coût des articles vendus': 'Cost of goods sold',
   'Dépenses de la période': 'Expenses for the period', 'Achats enregistrés sur la période': 'Purchases recorded for the period',

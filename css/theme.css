@@ -74,6 +74,7 @@ main{min-width:0;width:100%;max-width:1240px;overflow-x:clip;padding:1.5rem clam
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.6;cursor:progress}
 .ghost{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;background:var(--paper);color:var(--blue);border:1px solid var(--line);border-radius:12px;padding:.6rem 1rem;min-height:44px}
+#owner-refresh.has-new{border-color:var(--blue);background:var(--blue-soft)}
 .ghost:hover{border-color:#c5d4ec;background:var(--paper-2)}
 .lnk{display:inline-flex;align-items:center;gap:.35rem;background:none;border:0;color:var(--blue);min-height:36px;padding:.25rem .6rem;border-radius:9px}
 .lnk:hover{background:var(--blue-soft)}
