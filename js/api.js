@@ -12,8 +12,9 @@ import { localSelect } from './offline-query.mjs';
 import { normalizeHistoryDepth, shouldAutoRetry } from './offline.js';
 import { documentLines, stockDelta } from './offline-delete.mjs';
 import { replaceArticles, clearArticles } from './localdb.js';
-// Colonnes des produits, sans le stock total (le total passe par article_total_stock, réservé au gérant et au responsable)
-export const ART_COLS = 'id,sku,name,unit,price_buy,price_sell,min_stock,barcode,unit_weight,track_expiry,archived_at,updated_at,version';
+// Colonnes des produits : le stock total est aussi lu directement, et le total reste
+// raffiné par article_total_stock quand il est disponible (un facturier peut sinon retomber à 0).
+export const ART_COLS = 'id,sku,name,unit,stock,price_buy,price_sell,min_stock,barcode,unit_weight,track_expiry,archived_at,updated_at,version';
 import { applyCachedRecordUpdate, restoreCachedRecord, setCachedRecordPending } from './modules/offline-record-updates.mjs';
 
 const K = 'kp.session';

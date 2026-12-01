@@ -40,6 +40,12 @@ test('le stock total hors ligne vient de la copie locale ajustée', () => {
   assert.match(bloc, /catch \{ tot = offlineArticleTotals\(rows\); \}/);
 });
 
+test('stock visible aussi pour un facturier : stock lu en base + repli si article_total_stock est vide', () => {
+  assert.match(api, /ART_COLS = '[^']*\bstock\b/, 'la colonne stock est sélectionnée');
+  const bloc = api.slice(api.indexOf('export async function selectArticlesWithTotal'), api.indexOf('// Une pièce de la file'));
+  assert.match(bloc, /m\.get\(r\.id\) \?\? Number\(r\.stock \|\| 0\)/, 'repli sur articles.stock quand article_total_stock ne renvoie rien');
+});
+
 test('les tables critiques sont copiées et interrogeables hors ligne', () => {
   for (const table of ['warehouse_stock', 'organizations', 'profiles', 'user_warehouses', 'settings']) {
     assert.match(api, new RegExp(`${table}: '/rest/v1/${table}\\?`), `${table} doit avoir une copie canonique`);
