@@ -48,6 +48,8 @@ create policy customer_opening_balances_r on public.customer_opening_balances
   to authenticated
   using (org_id = my_org());
 revoke all on public.customer_opening_balances from public;
+revoke insert, update, delete on public.customer_opening_balances from authenticated;
+revoke insert, update, delete on public.customer_opening_balances from anon;
 grant select on public.customer_opening_balances to authenticated;
 notify pgrst, 'reload schema';
 
