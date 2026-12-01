@@ -20,7 +20,9 @@ export async function render(main, ctx) {
   let openingDebtTotal = 0;
   main.innerHTML = `<div class="page-head"><div><h1>Crédits clients</h1><p class="sub">Suivi des factures à crédit, des versements et des soldes à recouvrer.</p></div>
     <div class="acts"><label class="sr" for="credit-q">Rechercher une facture ou un client</label><input id="credit-q" type="search" placeholder="Rechercher…" autocomplete="off">
-      <label class="sr" for="credit-filter">Filtrer les factures</label><select id="credit-filter"><option value="open">À recouvrer</option><option value="all">Toutes les factures à crédit</option></select></div></div>
+      <label class="sr" for="credit-filter">Filtrer les factures</label><select id="credit-filter"><option value="open">À recouvrer</option><option value="all">Toutes les factures à crédit</option></select>
+      <label class="sr" for="credit-kind">Type</label><select id="credit-kind"><option value="all">Tous types</option><option value="invoice">Factures à crédit</option><option value="opening">Soldes d’ouverture</option></select>
+      <label class="sr" for="credit-customer">Client</label><select id="credit-customer"><option value="">Tous les clients</option></select></div></div>
     <div id="summary" class="kpis" aria-live="polite"></div>
     <div class="card tw" id="credit-table" aria-live="polite" aria-busy="true">Chargement…</div><dialog id="credit-dlg"></dialog>`;
   const $ = selector => main.querySelector(selector) || document.getElementById('top-search')?.querySelector(selector);
@@ -28,7 +30,17 @@ export async function render(main, ctx) {
   function draw() {
     const query = norm($('#credit-q').value.trim());
     const all = $('#credit-filter').value === 'all';
+    const kind = $('#credit-kind').value; // 'all' | 'invoice' | 'opening'
+    const customerFilter = $('#credit-customer').value;
+    // Recharge la liste des clients disponibles en filtre, en conservant la sélection.
+    const customerSel = $('#credit-customer');
+    const customers = [...new Set(rows.map(row => row.customer).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+    customerSel.innerHTML = `<option value="">Tous les clients</option>${customers.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
+    if (customerFilter && customers.includes(customerFilter)) customerSel.value = customerFilter;
+    const activeCustomer = customerSel.value;
     const visible = rows.filter(row => (all || row.balance > 0.005)
+      && (kind === 'all' || (kind === 'opening' ? !!row.is_opening : !row.is_opening))
+      && (!activeCustomer || row.customer === activeCustomer)
       && (!query || norm([
         row.number, row.customer, row.phone, row.sold_at, fr(row.sold_at), row.payment,
         row.total, row.paid, row.balance,
@@ -224,6 +236,8 @@ export async function render(main, ctx) {
 
   $('#credit-q').addEventListener('input', draw);
   $('#credit-filter').addEventListener('change', draw);
+  $('#credit-kind').addEventListener('change', draw);
+  $('#credit-customer').addEventListener('change', draw);
   $('#credit-table').addEventListener('click', event => {
     const detail = event.target.closest('[data-detail]');
     const pay = event.target.closest('[data-pay]');

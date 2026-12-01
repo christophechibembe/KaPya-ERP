@@ -815,6 +815,7 @@ export async function render(main, ctx) {
     const button = $('#owner-refresh');
     if (button) { button.disabled = true; setRefreshLabel('Actualisation…'); }
     try { await renderDashboard({ keepContent }); }
+    catch { /* rafraîchissement silencieux : l’erreur est déjà gérée sans effacer l’écran */ }
     finally {
       refreshing = false;
       pendingData = false;
