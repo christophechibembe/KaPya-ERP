@@ -29,7 +29,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
   await page.viewport(1440, 900);
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.evaluate('window.ready');
-  const refresh = () => page.evaluate(`document.querySelector('#owner-refresh')?.click()`);
   const waitUntil = expression => page.evaluate(`new Promise((resolve, reject) => {
     const end = Date.now() + 8000;
     const check = () => {
@@ -59,7 +58,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
   await t.test('le résultat net déduit les dépenses de la période', async () => {
     await page.evaluate(`window.addExpense({ amount: 5 })`);
     await page.evaluate(`window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`window.waitFor('Résultat net')`), true, 'l’indicateur « Résultat net » doit être affiché');
     assert.equal(await page.evaluate(`window.waitFor('Bénéfice brut moins 5,00 $ de dépenses')`), true, 'bénéfice brut 25,00 $ moins 5,00 $ de dépenses');
     const text = await page.evaluate('window.text()');
@@ -74,14 +72,11 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     assert.match(await page.evaluate(`document.querySelector('#owner-updated').textContent`), /Chiffres à jour/);
   });
 
-  await t.test('une synchronisation signale les nouvelles données, l’utilisateur actualise', async () => {
+  await t.test('une synchronisation (nouvelle vente) recharge les chiffres sans changer de page', async () => {
     await page.evaluate(`window.addSale({ qty: 1, unit: 10 })`);
     assert.match(await page.evaluate('window.text()'), /25,00 \$/, 'rien ne doit changer avant l’événement');
     await page.evaluate(`window.fireSync()`);
-    assert.equal(await page.evaluate(`document.querySelector('#owner-refresh').classList.contains('has-new')`), true, 'le bouton doit signaler des données nouvelles');
-    assert.match(await page.evaluate('window.text()'), /25,00 \$/, 'aucune reconstruction automatique');
-    await refresh();
-    assert.equal(await page.evaluate(`window.waitFor('35,00 $')`), true, 'les chiffres se mettent à jour après l’actualisation demandée');
+    assert.equal(await page.evaluate(`window.waitFor('35,00 $')`), true, 'le tableau de bord doit se mettre à jour tout seul');
     assert.match(await page.evaluate('window.text()'), /3 vente\(s\)/);
   });
 
@@ -515,7 +510,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     assert.match(await page.evaluate('window.text()'), /25,00 \$/);
     await page.evaluate(`window.addPendingSale({ qty: 1, unit: 10 })`);
     await page.evaluate(`window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`window.waitFor('35,00 $')`), true, 'la vente en attente doit compter');
     const withPending = await page.evaluate('window.text()');
     assert.match(withPending, /3 vente\(s\)/);
@@ -523,7 +517,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     assert.match(withPending, /En attente d'envoi/);
     // Envoi terminé : la pièce quitte la file et devient une vente du serveur, sans double comptage.
     await page.evaluate(`window.fixture.pendingSales = []; window.addSale({ qty: 1, unit: 10 }); window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`new Promise(resolve => {
       const end = Date.now() + 6000;
       const tick = () => {
@@ -543,7 +536,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     await page.evaluate(`window.boot({ mode: 'modern_pc', role: 'manager' })`);
     const creditSale = await page.evaluate(`window.addPendingSale({ qty: 1, unit: 50, payment: 'credit' })`);
     await page.evaluate(`window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`window.waitFor('50,00 $')`), true,
       'la créance née hors ligne doit apparaître');
     const kpiText = await page.evaluate(`document.querySelector('[data-md-kpi=outstanding]')?.textContent || ''`);
@@ -561,7 +553,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     // Versement de crédit saisi hors ligne : la créance diminue, sans double comptage.
     await page.evaluate(`window.addPendingPayment({ saleId: ${JSON.stringify(creditSale)}, amount: 20 })`);
     await page.evaluate(`window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`window.waitFor('30,00 $')`), true,
       'le versement en attente doit réduire la créance');
     assert.match(await page.evaluate(`document.querySelector('[data-md-kpi=outstanding]')?.textContent || ''`), /30,00 \$/);
@@ -569,7 +560,6 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     // Envoi terminé : la vente devient une créance du serveur, le total ne double pas.
     await page.evaluate(`window.fixture.pendingSales = []; window.fixture.pendingPayments = [];
       window.addSale({ qty: 1, unit: 50, payment: 'credit', paid: 20 }); window.fireSync()`);
-    await refresh();
     assert.equal(await page.evaluate(`new Promise(resolve => {
       const end = Date.now() + 6000;
       const tick = () => {
