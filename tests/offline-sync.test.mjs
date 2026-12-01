@@ -101,7 +101,6 @@ test('copie locale : égalité, limites et projection complète', () => {
 test('copie locale : une requête non simulable renvoie undefined', () => {
   assert.equal(localSelect('/rest/v1/sale_payments?select=id&sales.number=eq.F-1', payments), undefined);
   assert.equal(localSelect('/rest/v1/sale_payments?select=id&paid_at=like.*2026*', payments), undefined);
-  assert.equal(localSelect('/rest/v1/sale_payments?select=id&offset=2', payments), undefined);
   assert.equal(localSelect('/rest/v1/sale_payments?select=id&order=sales.number.asc', payments), undefined);
 });
 

@@ -1,17 +1,19 @@
 # Traduction anglaise
 
-Rapport généré par `scripts/audit-i18n.mjs` le 2026-11-23 07:53.
+Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-01 08:37.
 
-- Entrées du dictionnaire : **1586**
-- Textes visibles repérés : **1809**
-- Traduits : **1809** (100.0 %)
-- Restant à traduire : **0**
+- Entrées du dictionnaire : **1760**
+- Textes visibles repérés : **1827**
+- Traduits : **1820** (99.6 %)
+- Restant à traduire : **7**
 
 La traduction fonctionne par correspondance exacte : un texte absent du dictionnaire
 reste en français. Le mécanisme est dans `js/i18n.js` (aucune dépendance).
 
 | Fichier | Textes | À traduire |
 | --- | --- | --- |
+| `js\modules\acomptes.js` | 29 | 4 |
+| `js\modules\credits.js` | 51 | 3 |
 | `404.html` | 1 | 0 |
 | `confidentialite.html` | 117 | 0 |
 | `guide.html` | 349 | 0 |
@@ -21,28 +23,27 @@ reste en français. Le mécanisme est dans `js/i18n.js` (aucune dépendance).
 | `js\auth.js` | 15 | 0 |
 | `js\bootstrap.js` | 5 | 0 |
 | `js\dashboard-modern.js` | 70 | 0 |
+| `js\dashboard-staff.js` | 6 | 0 |
 | `js\demo-mode.js` | 1 | 0 |
 | `js\demo-ui.js` | 23 | 0 |
 | `js\global-search.js` | 2 | 0 |
 | `js\lock.js` | 5 | 0 |
 | `js\modules\abonnes.js` | 50 | 0 |
-| `js\modules\accueil.js` | 80 | 0 |
-| `js\modules\acomptes.js` | 21 | 0 |
+| `js\modules\accueil.js` | 78 | 0 |
 | `js\modules\alertes.js` | 27 | 0 |
 | `js\modules\avoirs.js` | 20 | 0 |
 | `js\modules\bons.js` | 30 | 0 |
 | `js\modules\caisse-boutiques.js` | 17 | 0 |
 | `js\modules\caisse.js` | 45 | 0 |
 | `js\modules\clients.js` | 2 | 0 |
-| `js\modules\comptabilite.js` | 29 | 0 |
-| `js\modules\credits.js` | 49 | 0 |
+| `js\modules\comptabilite.js` | 30 | 0 |
 | `js\modules\depots.js` | 27 | 0 |
 | `js\modules\doc.js` | 39 | 0 |
 | `js\modules\exports.js` | 9 | 0 |
 | `js\modules\facture.js` | 56 | 0 |
 | `js\modules\historique.js` | 10 | 0 |
 | `js\modules\lots.js` | 25 | 0 |
-| `js\modules\parametres.js` | 196 | 0 |
+| `js\modules\parametres.js` | 199 | 0 |
 | `js\modules\parties.js` | 12 | 0 |
 | `js\modules\plus.js` | 4 | 0 |
 | `js\modules\proforma.js` | 29 | 0 |

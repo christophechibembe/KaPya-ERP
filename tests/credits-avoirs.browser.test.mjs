@@ -51,7 +51,7 @@ test('crédits hors ligne : les avoirs de la copie locale réduisent le solde af
   const table = await page.evaluate(`document.querySelector('#credit-table').textContent`);
   // 100 - 30 - 20 = 50 ; la seconde facture est intégralement soldée par son avoir.
   assert.match(summary, /50,00/);
-  assert.match(summary, /1 facture\(s\) en attente/);
+  assert.match(summary, /1 facture\(s\) \/ solde\(s\) en attente/);
   assert.match(table, /50,00/);
   assert.deepEqual(page.errors, []);
 });

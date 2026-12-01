@@ -749,9 +749,13 @@ export async function render(main, ctx) {
       ensureModernComparison();
     } catch (error) {
       if (alive()) {
-        $('#owner-content').innerHTML = activeMode === 'classic'
-          ? `<div class="card"><p class="err">Chargement impossible : ${esc(error.message)}</p></div>` : renderModernFailure();
-        if (activeMode !== 'classic') lastPayload = null;
+        // Une rafraîchissement silencieuse (écriture / synchronisation) conserve le
+        // contenu déjà affiché : seule une vraie tentative de chargement pose l’erreur.
+        if (!keepContent) {
+          $('#owner-content').innerHTML = activeMode === 'classic'
+            ? `<div class="card"><p class="err">Chargement impossible : ${esc(error.message)}</p></div>` : renderModernFailure();
+          if (activeMode !== 'classic') lastPayload = null;
+        }
       }
     } finally {
       if (alive() && activeMode !== 'classic') $('#owner-content').setAttribute('aria-busy', 'false');
@@ -818,7 +822,7 @@ export async function render(main, ctx) {
       // renvoyer en haut de la page ni faire perdre le filtre en cours.
       window.scrollTo(0, scrollY);
       if (button && button.isConnected) { button.disabled = false; setRefreshLabel('Actualiser'); button.classList.remove('has-new'); }
-      if (queued && alive()) { queued = false; refresh(); }
+      if (queued && alive()) { queued = false; refresh({ keepContent }); }
     }
   }
 

@@ -296,9 +296,14 @@ export async function render(main, ctx, params) {
     $('#advance-amount').value = 0;
     if (!customerId || editing) { $('#advancehint').textContent = 'Sélectionnez un client enregistré pour utiliser ses acomptes.'; draw(); return; }
     try {
-      const deposits = await db.select('customer_deposits', `select=id,receipt_number,amount,remaining,received_at&customer_id=eq.${customerId}&remaining=gt.0&order=received_at.asc`);
+      const [deposits, openings] = await Promise.all([
+        db.select('customer_deposits', `select=id,receipt_number,amount,remaining,received_at&customer_id=eq.${customerId}&remaining=gt.0&order=received_at.asc`),
+        db.select('customer_opening_balances', `select=id,source_reference,source_batch,remaining_deposit,opening_date&customer_id=eq.${customerId}&remaining_deposit=gt.0&order=opening_date.asc`).catch(() => [])
+      ]);
       for (const deposit of deposits) $('#deposit').insertAdjacentHTML('beforeend', `<option value="${esc(deposit.id)}" data-remaining="${Number(deposit.remaining)}">${esc(deposit.receipt_number)} · disponible ${money(deposit.remaining)} · ${esc(deposit.received_at)}</option>`);
-      $('#advancehint').textContent = deposits.length ? 'Choisissez un reçu et saisissez la part à utiliser sur cette facture.' : 'Ce client n’a pas d’acompte disponible.';
+      for (const o of Array.isArray(openings) ? openings : []) $('#deposit').insertAdjacentHTML('beforeend', `<option value="${esc(o.id)}" data-remaining="${Number(o.remaining_deposit)}" data-opening="1">${esc(o.source_reference || o.source_batch)} · disponible ${money(o.remaining_deposit)} · ${esc(o.opening_date || '')}</option>`);
+      const count = (deposits?.length || 0) + (Array.isArray(openings) ? openings.filter(o => Number(o.remaining_deposit) > 0).length : 0);
+      $('#advancehint').textContent = count ? 'Choisissez un reçu et saisissez la part à utiliser sur cette facture.' : 'Ce client n’a pas d’acompte disponible.';
     } catch (error) { $('#advancehint').textContent = 'Impossible de charger les acomptes : ' + error.message; }
     draw();
   }

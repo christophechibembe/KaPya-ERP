@@ -61,7 +61,7 @@ export async function restoreMirroredSession() {
 const toS = d => ({ access: d.access_token, refresh: d.refresh_token, uid: d.user.id, exp: Date.now() + d.expires_in * 1000 });
 const isNet = e => !e.status;                       // pas de réponse HTTP : réseau coupé
 const emit = () => document.dispatchEvent(new Event('kp:sync'));
-const QUEUE = { create_customer_return: 'customer_returns', create_credit_note: 'credit_notes', create_sale: 'sales', create_purchase: 'purchases', create_transfer: 'transfers', create_customer_deposit: 'customer_deposits', update_sale: 'sales', record_credit_payment: 'sale_payments', save_cash_closure: 'cash_closures', save_shop_closure: 'cash_closures_shop', set_sale_payment_method: 'sales', set_initial_payment_method: 'sale_payments' };
+const QUEUE = { create_customer_return: 'customer_returns', create_credit_note: 'credit_notes', create_sale: 'sales', create_purchase: 'purchases', create_transfer: 'transfers', create_customer_deposit: 'customer_deposits', update_sale: 'sales', record_credit_payment: 'sale_payments', record_credit_payment_method: 'sale_payments', update_credit_payment: 'sale_payments', cancel_credit_payment: 'sale_payments', record_stock_adjustment: 'stock_moves', save_cash_closure: 'cash_closures', save_shop_closure: 'cash_closures_shop', set_sale_pickup: 'sales', set_sale_payment_method: 'sales', set_initial_payment_method: 'sale_payments' };
 const FN = { sales: 'create_sale', purchases: 'create_purchase', transfers: 'create_transfer', customer_returns: 'create_customer_return', credit_notes: 'create_credit_note' };
 const INSERT_TABLE = { insert_customer: 'customers', insert_supplier: 'suppliers', insert_article: 'articles', insert_invitation: 'invitations' };
 const UPDATE_TABLE = { update_customer: 'customers', update_supplier: 'suppliers', update_article: 'articles' };
@@ -192,6 +192,23 @@ async function applyLocalDeposit(body, pending = true) {
     return true;
   });
 }
+// Ajustement de stock saisi hors ligne : on corrige immédiatement la copie locale
+// (articles et stock par dépôt) pour que les écrans restent justes avant la synchro.
+async function applyLocalStockAdjustment(body) {
+  const change = Number(body.qty) || 0;
+  if (!change || !body.article_id) return;
+  await mutateCachedRows('articles', rows => {
+    let touched = false;
+    rows.forEach(a => { if (a.id === body.article_id) { a.stock = Number(a.stock || 0) + change; touched = true; } });
+    return touched;
+  });
+  await mutateCachedRows('warehouse_stock', rows => {
+    const row = rows.find(r => r.article_id === body.article_id && (!body.warehouse_id || r.warehouse_id === body.warehouse_id));
+    if (row) { row.qty = Number(row.qty || 0) + change; return true; }
+    if (body.warehouse_id) { rows.push({ id: body.id, article_id: body.article_id, warehouse_id: body.warehouse_id, qty: change }); return true; }
+    return false;
+  });
+}
 async function applyLocalQueuedChange(fn, body, pending = true) {
   if (INSERT_TABLE[fn]) {
     const table = INSERT_TABLE[fn];
@@ -207,7 +224,25 @@ async function applyLocalQueuedChange(fn, body, pending = true) {
     await mutateCachedRows(table, rows => applyCachedRecordUpdate(rows, body, pending));
   } else if (fn === 'create_customer_deposit') await applyLocalDeposit(body, pending);
   else if (fn === 'update_sale') await applyLocalUpdateSale(body, pending);
-  else if (fn === 'record_credit_payment') await applyLocalCreditPayment(body, pending);
+  else if (fn === 'record_credit_payment' || fn === 'record_credit_payment_method') await applyLocalCreditPayment(body, pending);
+  else if (fn === 'record_stock_adjustment') await applyLocalStockAdjustment(body);
+  else if (fn === 'set_sale_pickup' || fn === 'set_sale_payment_method' || fn === 'set_initial_payment_method') {
+    await mutateCachedRows('sales', rows => {
+      let changed = false;
+      rows.forEach(sale => {
+        if (sale.id !== body.p_sale) return;
+        if (fn === 'set_sale_pickup') sale.to_pickup = !!body.p_pickup;
+        else {
+          sale.payment_method = body.p_method;
+          if (body.p_reference !== undefined) sale.payment_reference = body.p_reference;
+          if (body.p_operator !== undefined) sale.payment_operator = body.p_operator;
+        }
+        sale._offline_pending = pending;
+        changed = true;
+      });
+      return changed;
+    });
+  }
   else if (fn === 'delete_document') await applyLocalDeleteDocument(body, pending);
 }
 
@@ -504,7 +539,11 @@ const realDb = {
   insert: (t, row, mode = 'representation') => {
     const insertFn = { customers: 'insert_customer', suppliers: 'insert_supplier', articles: 'insert_article', invitations: 'insert_invitation' }[t];
     const body = insertFn ? { ...row, id: row.id || newId() } : row;
-    const offlineQueue = insertFn ? { fn: insertFn, path: `/rest/v1/${t}?on_conflict=id`, method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal' } : undefined;
+    const offlineQueue = insertFn
+      ? { fn: insertFn, path: `/rest/v1/${t}?on_conflict=id`, method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal' }
+      : t === 'stock_moves' && row.id
+        ? { fn: 'record_stock_adjustment', path: `/rest/v1/${t}`, method: 'POST', prefer: 'return=minimal' }
+        : undefined;
     return authed(`/rest/v1/${t}`, { method: 'POST', body, prefer: `return=${mode}`, offlineQueue });
   },
   // expectVersion : version connue de la fiche. Si la fiche a changé entre-temps (autre appareil), aucune ligne n'est
@@ -521,7 +560,15 @@ const realDb = {
         return result;
       });
   },
-  delete: (t, id) => {
+  delete: async (t, id) => {
+    // Pièce créée hors ligne et pas encore synchronisée : on retire simplement sa création de la file.
+    const pendingCreate = (await outboxAll()).find(it => mine(it) && it.status !== 'rejected' && it.status !== 'sent' && FN[t] === it.fn && (it.body?.id === id || it.body?.p_id === id));
+    if (pendingCreate) {
+      await rollbackQueuedChange(pendingCreate).then(() => reapplyLaterQueuedChanges(pendingCreate)).catch(() => {});
+      await outboxDel(pendingCreate.seq);
+      emit();
+      return [];
+    }
     const path = `/rest/v1/${t}?id=eq.${encodeURIComponent(id)}`;
     // Annulation d'une vente ou d'un achat : mise en file, retrait immédiat de la copie locale,
     // restauration si le serveur refuse (droits, pièce déjà utilisée, etc.).
@@ -613,7 +660,18 @@ const OFFLINE_PATHS = {
   customer_deposits: `/rest/v1/customer_deposits?select=id,receipt_number,customer_id,amount,remaining,received_at,created_at,customers(name,phone)&order=received_at.desc,created_at.desc&limit=${HISTORY_LIMIT}`,
   cash_closures: `/rest/v1/cash_closures?select=*&order=business_date.desc,closed_at.desc&limit=${HISTORY_LIMIT}`,
   cash_closures_shop: `/rest/v1/cash_closures_shop?select=*&order=business_date.desc,closed_at.desc&limit=${HISTORY_LIMIT}`,
-  stock_lots: '/rest/v1/stock_lots?select=id,expiry_date,qty_left,article_id,warehouse_id,articles(name,sku,unit)&qty_left=gt.0&order=expiry_date.asc&limit=2000'
+  stock_lots: '/rest/v1/stock_lots?select=id,expiry_date,qty_left,article_id,warehouse_id,articles(name,sku,unit)&qty_left=gt.0&order=expiry_date.asc&limit=2000',
+  // Copie interrogeable pour les écrans qui filtrent par dépôt (vente, facture, dépôts, transferts, exports).
+  warehouse_stock: '/rest/v1/warehouse_stock?select=id,warehouse_id,article_id,qty,updated_at,articles(id,sku,name,unit,price_buy)',
+  transfers: `/rest/v1/transfers?select=id,number,destination,moved_at,note,created_by,from_warehouse_id,to_warehouse_id,created_at,transfer_lines(qty,articles(sku,name,unit))&order=moved_at.desc,created_at.desc&limit=${HISTORY_LIMIT}`,
+  // Métadonnées d'entreprise : sans elles, droits, formules, TVA et en-têtes de reçus dérivent hors ligne.
+  organizations: '/rest/v1/organizations?select=*',
+  profiles: '/rest/v1/profiles?select=id,org_id,role,full_name,welcome_seen_at,organizations(name,plan,status,business_type)',
+  user_warehouses: '/rest/v1/user_warehouses?select=user_id,warehouse_id,can_transfer_all,can_receive_stock',
+  settings: '/rest/v1/settings?select=*&limit=1',
+  // Soldes d'ouverture (dettes / acomptes préexistants, ex. lots SANJA) : la dette par
+  // client et le total à recouvrer doivent les intégrer, en plus des ventes en cours.
+  customer_opening_balances: '/rest/v1/customer_opening_balances?select=id,org_id,customer_id,source_batch,source_reference,opening_date,currency,opening_debt,opening_deposit,remaining_debt,remaining_deposit&order=opening_date.desc'
 };
 const PREFETCH = [
   // Lots en stock (sans filtre de date : le filtre se fait à l'écran, pour que la copie reste valable tous les jours)
@@ -633,7 +691,13 @@ const PREFETCH = [
   OFFLINE_PATHS.customer_deposits,
   OFFLINE_PATHS.cash_closures,
   OFFLINE_PATHS.cash_closures_shop,
-  '/rest/v1/organizations?select=name,address,phone,email,tax_id,rc,logo,receipt_footer',
+  OFFLINE_PATHS.warehouse_stock,
+  OFFLINE_PATHS.transfers,
+  OFFLINE_PATHS.organizations,
+  OFFLINE_PATHS.profiles,
+  OFFLINE_PATHS.user_warehouses,
+  OFFLINE_PATHS.settings,
+  OFFLINE_PATHS.customer_opening_balances,
   '/rest/v1/settings?select=usd_cdf,rate_date&limit=1'];
 const ARCHIVABLE = new Set(['articles', 'customers', 'suppliers']);
 const DELTA_TABLES = new Set(['articles', 'customers', 'suppliers', 'stock_lots', 'warehouse_stock']);
@@ -656,7 +720,7 @@ async function refreshCatalog(token, sinceIso) {
   const whPath = '/rest/v1/warehouses?select=id,name,is_default&active=eq.true&order=is_default.desc,name';
   let whs = [];
   try { whs = await raw(whPath, { token }); await cset(whPath, whs); } catch (e) { if (isNet(e)) return false; }
-  const keys = [...PREFETCH.map(k => (tableOf(k) && ARCHIVABLE.has(tableOf(k)) && !/archived_at=/.test(k) ? k + '&archived_at=is.null' : k)), ...whs.map(w => `/rest/v1/warehouse_stock?select=id,article_id,qty&warehouse_id=eq.${w.id}`)];
+  const keys = PREFETCH.map(k => (tableOf(k) && ARCHIVABLE.has(tableOf(k)) && !/archived_at=/.test(k) ? k + '&archived_at=is.null' : k));
   for (const p of keys) {
     try {
       const table = tableOf(p);
@@ -677,8 +741,9 @@ async function refreshCatalog(token, sinceIso) {
 // Toute requête non simulable (filtre sur une relation, opérateur inconnu) reste sur la copie exacte.
 export const OFFLINE_TABLES = {
   articles: `/rest/v1/articles?select=${ART_COLS}&order=name&archived_at=is.null`,
-  customers: '/rest/v1/customers?select=*&order=name',
-  suppliers: '/rest/v1/suppliers?select=*&order=name',
+  customers: '/rest/v1/customers?select=*&order=name&archived_at=is.null',
+  suppliers: '/rest/v1/suppliers?select=*&order=name&archived_at=is.null',
+  customer_opening_balances: '/rest/v1/customer_opening_balances?select=id,org_id,customer_id,source_batch,source_reference,opening_date,currency,opening_debt,opening_deposit,remaining_debt,remaining_deposit&order=opening_date.desc',
   ...OFFLINE_PATHS
 };
 
@@ -719,11 +784,16 @@ export async function ensureInvoiceRange() {
 
 // Colonnes des produits, sans le stock total (le total passe par article_total_stock, réservé au gérant et au responsable)
 // Lit des produits et ajoute leur stock total (seulement pour le gérant et le responsable ; sinon 0)
+// Hors ligne, le RPC article_total_stock n'est pas joignable : on utilise le stock
+// de la copie locale, déjà ajusté par applyLocalStock() pour les opérations en file.
+export const offlineArticleTotals = rows => rows.map(r => ({ article_id: r.id, total: Number(r.stock) || 0 }));
 export async function selectArticlesWithTotal(qs) {
   const rows = await db.select('articles', qs);
-  const tot = await db.rpc('article_total_stock', {}).catch(() => []);
+  let tot;
+  try { tot = await db.rpc('article_total_stock', {}); }
+  catch { tot = offlineArticleTotals(rows); }
   const m = new Map((Array.isArray(tot) ? tot : []).map(t => [t.article_id, Number(t.total) || 0]));
-  return rows.map(r => ({ ...r, stock: m.get(r.id) ?? 0 }));
+  return rows.map(r => ({ ...r, stock: m.get(r.id) ?? Number(r.stock || 0) }));
 }
 // Une pièce de la file appartient au compte qui l'a créée. Après un changement
 // d'utilisateur, on ne rejoue jamais les pièces d'un autre compte : elles restent

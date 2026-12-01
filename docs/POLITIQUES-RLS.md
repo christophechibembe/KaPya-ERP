@@ -4,9 +4,9 @@ Comparaison entre `sql/exports/2026-11-18/03-politiques.sql` et le SQL versionn�
 (`sql/*.sql` hors instantané, `supabase/migrations/`). Généré par `scripts/auditer-politiques.mjs`.
 
 - Politiques en production : **110**
-- Politiques versionnées : **63**
+- Politiques versionnées : **64**
 - Absentes du dépôt : **47** (30 de lecture, 17 d'écriture)
-- Versionnées sans équivalent en production : **0**
+- Versionnées sans équivalent en production : **1**
 
 Les définitions exactes sont désormais dans [`../sql/politiques-production.sql`](../sql/politiques-production.sql).
 Ce fichier est une référence : les politiques existent déjà en production et ne sont pas
@@ -123,4 +123,4 @@ Les 110 politiques restent en place ; les 7 anciennement publiques visent désor
 
 ## Politiques versionnées sans équivalent en production
 
-Aucune.
+- `customer_opening_balances` · customer_opening_balances_r (supabase\migrations\20261201000000_soldes_clients_ouverture.sql)

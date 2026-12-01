@@ -12,16 +12,20 @@ const waLink = (phone, text) => `https://wa.me/${waNumber(phone)}?text=${encodeU
 // Ajoute la dette de chaque client. Si les ventes ne sont pas disponibles (hors ligne), la dette reste inconnue.
 async function withDebt(rows) {
   // Dettes calculées sur toute l'entreprise (montants seulement) : un facturier voit le solde complet d'un client.
-  const [debts, [org]] = await Promise.all([
+  const [debts, [org], openings] = await Promise.all([
     db.rpc('customer_debts').catch(() => null),
-    ownOrgRows('name').catch(() => [])]);
-  if (!debts) return rows.map(c => ({ ...c, debt: null }));
-  const debt = debts;
+    ownOrgRows('name').catch(() => []),
+    // Soldes d'ouverture (dettes préexistantes, ex. lots SANJA) : intégrés à la dette client.
+    db.select('customer_opening_balances', 'select=org_id,customer_id,remaining_debt&order=opening_date.desc').catch(() => null)
+  ]);
   const orgName = org?.name || 'notre entreprise';
   const rate = getRate();
-  // Une vente faite avant la création de la fiche est rattachée par le nom saisi
+  const openingDebt = {};
+  for (const o of Array.isArray(openings) ? openings : []) {
+    if (o.customer_id && Number(o.remaining_debt) > 0) openingDebt[o.customer_id] = (openingDebt[o.customer_id] || 0) + Number(o.remaining_debt);
+  }
   return rows.map(c => {
-    const d = (debt[c.id] || 0) + (debt['label:' + c.name] || 0);
+    const d = (debts?.[c.id] || 0) + (debts?.['label:' + c.name] || 0) + (openingDebt[c.id] || 0);
     const msg = `Bonjour ${c.name}, votre solde impayé chez ${orgName} est de ${money(d)}${rate ? ` (≈ ${Math.round(d * rate.usd_cdf).toLocaleString('fr-FR')} FC)` : ''}. Merci de bien vouloir régulariser. Merci.`;
     return { ...c, debt: d, reminder: msg };
   });

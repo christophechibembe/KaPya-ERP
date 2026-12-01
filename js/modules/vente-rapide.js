@@ -248,9 +248,15 @@ export async function render(main, ctx) {
     updateDeposit();
     $('vr-dep-hint').textContent = cid ? 'Chargement des acomptes…' : '';
     try {
-      const rows = cid ? await db.select('customer_deposits', `select=id,receipt_number,remaining,received_at&customer_id=eq.${cid}&remaining=gt.0&order=received_at.asc`) : [];
+      const [rows, openings] = cid ? await Promise.all([
+        db.select('customer_deposits', `select=id,receipt_number,remaining,received_at&customer_id=eq.${cid}&remaining=gt.0&order=received_at.asc`),
+        db.select('customer_opening_balances', `select=id,source_reference,source_batch,remaining_deposit,opening_date&customer_id=eq.${cid}&remaining_deposit=gt.0&order=opening_date.asc`).catch(() => [])
+      ]) : [[], []];
       if (token !== depToken || !active()) return;
-      deposits = (rows || []).filter(d => Number(d.remaining) > 0.005);
+      deposits = [
+        ...(rows || []).filter(d => Number(d.remaining) > 0.005).map(d => ({ ...d, remaining: Number(d.remaining), receipt_number: d.receipt_number })),
+        ...(Array.isArray(openings) ? openings : []).filter(o => Number(o.remaining_deposit) > 0.005).map(o => ({ id: o.id, receipt_number: o.source_reference || o.source_batch, remaining: Number(o.remaining_deposit), received_at: o.opening_date, is_opening: true }))
+      ];
       $('vr-dep-sel').innerHTML += deposits.map(d => `<option value="${esc(d.id)}">${esc(d.receipt_number)} · ${usdOnly(Number(d.remaining))}</option>`).join('');
       $('vr-dep-hint').textContent = cid && !deposits.length ? 'Ce client n’a pas d’acompte disponible.' : '';
     } catch {

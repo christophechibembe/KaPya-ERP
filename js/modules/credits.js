@@ -17,6 +17,7 @@ const waButton = row => planAllows('whatsapp') && row.balance > .005
 export async function render(main, ctx) {
   const writable = can(ctx?.role, 'credits.write');
   let rows = [], org = {};
+  let openingDebtTotal = 0;
   main.innerHTML = `<div class="page-head"><div><h1>Crédits clients</h1><p class="sub">Suivi des factures à crédit, des versements et des soldes à recouvrer.</p></div>
     <div class="acts"><label class="sr" for="credit-q">Rechercher une facture ou un client</label><input id="credit-q" type="search" placeholder="Rechercher…" autocomplete="off">
       <label class="sr" for="credit-filter">Filtrer les factures</label><select id="credit-filter"><option value="open">À recouvrer</option><option value="all">Toutes les factures à crédit</option></select></div></div>
@@ -35,7 +36,7 @@ export async function render(main, ctx) {
       ].join(' ')).includes(query)));
     const outstanding = rows.reduce((sum, row) => sum + row.balance, 0);
     const openCount = rows.filter(row => row.balance > 0.005).length;
-    $('#summary').innerHTML = `<div class="card kpi t-orange"><div class="kh"><span>Solde total à recouvrer</span></div><b>${usdOnly(outstanding)}</b><span>${openCount} facture(s) en attente</span></div>
+    $('#summary').innerHTML = `<div class="card kpi t-orange"><div class="kh"><span>Solde total à recouvrer</span></div><b>${usdOnly(outstanding)}</b><span>${openCount} facture(s) / solde(s) en attente</span></div>
       <div class="card kpi t-blue"><div class="kh"><span>Factures à crédit</span></div><b>${rows.length}</b><span>${rows.filter(row => row.balance <= 0.005).length} soldée(s)</span></div>`;
     $('#credit-table').setAttribute('aria-busy', 'false');
     if (!visible.length) {
@@ -43,22 +44,27 @@ export async function render(main, ctx) {
       return;
     }
     $('#credit-table').innerHTML = `<table class="credit-list"><thead><tr><th>Facture</th><th>Date</th><th>Client</th><th class="r">Total</th><th class="r">Versé</th><th class="r">Reste</th><th><span class="sr">Actions</span></th></tr></thead><tbody>${visible.map(row =>
-      `<tr><td>${esc(row.number || '—')}</td><td>${fr(row.sold_at)}</td><td>${esc(row.customer)}</td><td class="r">${usdOnly(row.total)}</td><td class="r">${usdOnly(row.paid)}</td><td class="r"><b>${usdOnly(row.balance)}</b></td><td><div class="table-actions"><button class="lnk action-detail" type="button" data-detail="${esc(row.id)}">Détail</button>${writable && row.balance > 0.005 ? ` <button class="lnk action-primary" type="button" data-pay="${esc(row.id)}">Encaisser</button>` : ''}${waButton(row, rows, org)}</div></td></tr>`).join('')}</tbody></table>`;
+      `<tr><td>${esc(row.number || '—')}${row.is_opening ? ' <span class="pill warn">Solde d’ouverture</span>' : ''}</td><td>${fr(row.sold_at)}</td><td>${esc(row.customer)}</td><td class="r">${usdOnly(row.total)}</td><td class="r">${usdOnly(row.paid)}</td><td class="r"><b>${usdOnly(row.balance)}</b></td><td><div class="table-actions"><button class="lnk action-detail" type="button" data-detail="${esc(row.id)}">Détail</button>${writable && row.balance > 0.005 ? ` <button class="lnk action-primary" type="button" data-pay="${esc(row.id)}">${row.is_opening ? 'Régler' : 'Encaisser'}</button>` : ''}${waButton(row)}</div></td></tr>`).join('')}</tbody></table>`;
   }
 
   async function load() {
     $('#credit-table').setAttribute('aria-busy', 'true');
     try {
-      const [sales, notes, organizations] = await Promise.all([
+      const [sales, notes, organizations, openings] = await Promise.all([
         // Liste complète des crédits de l'entreprise (toutes boutiques), même pour un facturier ; repli sur la requête normale hors ligne.
          db.rpc('credit_sales_all').catch(() => db.select('sales', 'select=id,customer_id,number,sold_at,customer_label,payment,paid,usd_cdf,customers(name,phone),sale_lines(qty,unit_price,articles(sku,name)),sale_payments(id,amount,paid_at,kind,created_at,customer_deposit_id,customer_deposits(receipt_number))&payment=eq.credit&order=sold_at.desc,created_at.desc')),
         // Le repli hors ligne ne renvoie pas credit_notes_total : les avoirs viennent de la copie locale.
         db.select('credit_notes', 'select=sale_id,total_usd').catch(() => []),
-        ownOrgRows('name,address,phone,email,tax_id,rc,logo,receipt_footer').catch(() => [])
+        ownOrgRows('name,address,phone,email,tax_id,rc,logo,receipt_footer').catch(() => []),
+        // Soldes d'ouverture (dettes préexistantes) : intégrés au total à recouvrer.
+        db.select('customer_opening_balances', 'select=id,org_id,customer_id,source_batch,source_reference,opening_date,remaining_debt,customers(name,phone)&order=opening_date.desc').catch(() => null)
       ]);
       org = organizations[0] || {};
       const creditedBySale = new Map();
       (Array.isArray(notes) ? notes : []).forEach(note => creditedBySale.set(note.sale_id, (creditedBySale.get(note.sale_id) || 0) + Number(note.total_usd || 0)));
+      // Soldes d'ouverture (dettes préexistantes) : intégrés au total à recouvrer et listés.
+      const openingRows = (Array.isArray(openings) ? openings : []).filter(o => Number(o.remaining_debt) > 0);
+      openingDebtTotal = openingRows.reduce((sum, o) => sum + Number(o.remaining_debt || 0), 0);
       const creditSales = sales.filter(sale => sale.payment === 'credit');
       rows = creditSales.map(sale => {
         const events = sale.sale_payments || [];
@@ -73,6 +79,15 @@ export async function render(main, ctx) {
           ? Number(sale.credit_notes_total) : (creditedBySale.get(sale.id) || 0);
         return { ...sale, total, paid, credited, balance: Math.max(total - paid - credited, 0), customer: sale.customers?.name || sale.customer_label || 'Client comptoir', phone: sale.customers?.phone || '', sale_payments: events };
       });
+      for (const o of openingRows) {
+        const amount = Number(o.remaining_debt || 0);
+        rows.push({
+          id: o.id, is_opening: true, number: o.source_reference || 'Solde d’ouverture', sold_at: o.opening_date, customer_id: o.customer_id,
+          customer: o.customers?.name || 'Client', phone: o.customers?.phone || '',
+          total: amount, paid: 0, credited: 0, balance: amount, sale_lines: [], sale_payments: [],
+          source_batch: o.source_batch, source_reference: o.source_reference
+        });
+      }
       draw();
     } catch (error) {
       $('#credit-table').setAttribute('aria-busy', 'false');
@@ -171,6 +186,16 @@ export async function render(main, ctx) {
     } catch (error) { notify('Annulation impossible : ' + error.message); }
   }
 
+  function settleOpening(row) {
+    const body = fld('amount', 'Montant réglé / remboursé', 'number', `min="0.01" max="${row.balance.toFixed(2)}" step="0.01" required value="${row.balance.toFixed(2)}"`)
+      + `<p class="muted">Règlement partiel ou complet du solde d’ouverture. Aucun mouvement de stock ni dépôt de caisse n’est créé.</p>`;
+    openDialog($('#credit-dlg'), `Régler le solde d’ouverture · ${esc(row.number || '')}`, body, async values => {
+      const amount = Number(values.amount);
+      if (!(amount > 0) || amount > row.balance + 0.005) throw new Error('Montant invalide.');
+      await db.rpc('refund_customer_opening_balance', { p_id: row.id, p_amount: amount, p_kind: 'debt' });
+    }, async () => { notify('Règlement enregistré.'); await load(); });
+  }
+
   function collect(sale) {
     const body = fld('amount', 'Montant reçu', 'number', `min="0.01" max="${sale.balance.toFixed(2)}" step="0.01" required value="${sale.balance.toFixed(2)}"`)
       + fld('paid_at', 'Date du paiement', 'date', `required value="${today()}"`)
@@ -204,7 +229,7 @@ export async function render(main, ctx) {
     const pay = event.target.closest('[data-pay]');
     const remind = event.target.closest('[data-remind]');
     if (detail) { const sale = rows.find(row => row.id === detail.dataset.detail); if (sale) details(sale); }
-    else if (pay && writable) { const sale = rows.find(row => row.id === pay.dataset.pay); if (sale) collect(sale); }
+    else if (pay && writable) { const sale = rows.find(row => row.id === pay.dataset.pay); if (sale) (sale.is_opening ? settleOpening(sale) : collect(sale)); }
     else if (remind && planAllows('whatsapp')) { const sale = rows.find(row => row.id === remind.dataset.remind); if (sale) reminder(sale); }
   });
   await load();

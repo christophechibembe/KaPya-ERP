@@ -256,6 +256,23 @@ create table public.customer_deposits (
   created_at timestamp with time zone not null
 );
 
+create table public.customer_opening_balances (
+  id uuid not null,
+  org_id uuid not null,
+  customer_id uuid not null,
+  source_batch text not null,
+  source_reference text not null,
+  opening_date date not null,
+  currency text not null,
+  opening_debt numeric(14,2) not null,
+  opening_deposit numeric(14,2) not null,
+  remaining_debt numeric(14,2) not null,
+  remaining_deposit numeric(14,2) not null,
+  created_at timestamp with time zone not null,
+  updated_at timestamp with time zone not null,
+  version integer not null
+);
+
 create table public.customer_return_lines (
   id uuid not null,
   org_id uuid not null,
@@ -1621,6 +1638,87 @@ end;
 $function$
 ;
 
+-- fonction refund_customer_deposit(p_id uuid, p_amount numeric, p_note text)
+-- Remboursement partiel ou complet d'un acompte client (solde disponible). On ne
+-- modifie pas le montant initial ni le reçu : on diminue seulement le solde restant.
+-- Aucun mouvement de caisse ni de stock n'est créé.
+CREATE OR REPLACE FUNCTION public.refund_customer_deposit(p_id uuid, p_amount numeric, p_note text DEFAULT ''::text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_row public.customer_deposits%rowtype;
+  v_role text := public.my_role();
+  v_amount numeric := round(coalesce(p_amount, 0), 2);
+begin
+  if auth.uid() is null then raise exception 'Connexion requise pour cette action.'; end if;
+  if coalesce(v_role not in ('admin','manager','facturier'), true) then
+    raise exception 'Vous n’avez pas le droit de rembourser un acompte.';
+  end if;
+  if p_id is null then raise exception 'Identifiant de l’acompte manquant.'; end if;
+  if v_amount <= 0 then raise exception 'Le montant du remboursement doit être supérieur à zéro.'; end if;
+
+  select * into v_row from public.customer_deposits where id = p_id and org_id = public.my_org() for update;
+  if not found then raise exception 'Acompte introuvable.'; end if;
+  if v_amount > coalesce(v_row.remaining, 0) + 0.005 then
+    raise exception 'Le remboursement dépasse le solde disponible de cet acompte (%).', v_row.remaining;
+  end if;
+
+  update public.customer_deposits
+  set remaining = greatest(round(coalesce(remaining, 0) - v_amount, 2), 0)
+  where id = p_id and org_id = public.my_org();
+  return v_amount;
+end $function$
+;
+
+-- fonction refund_customer_opening_balance(p_id uuid, p_amount numeric, p_kind text)
+-- Remboursement partiel ou complet d'un solde d'ouverture (dette ou acompte).
+-- Diminue uniquement remaining_debt ou remaining_deposit. Aucune vente fictive,
+-- aucun dépôt de caisse, aucun mouvement de stock.
+CREATE OR REPLACE FUNCTION public.refund_customer_opening_balance(p_id uuid, p_amount numeric, p_kind text DEFAULT 'deposit'::text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_row public.customer_opening_balances%rowtype;
+  v_role text := public.my_role();
+  v_amount numeric := round(coalesce(p_amount, 0), 2);
+  v_kind text := lower(coalesce(p_kind, 'deposit'));
+begin
+  if auth.uid() is null then raise exception 'Connexion requise pour cette action.'; end if;
+  if coalesce(v_role not in ('admin','manager','facturier'), true) then
+    raise exception 'Vous n’avez pas le droit d’enregistrer ce remboursement.';
+  end if;
+  if p_id is null then raise exception 'Identifiant du solde d’ouverture manquant.'; end if;
+  if v_amount <= 0 then raise exception 'Le montant du remboursement doit être supérieur à zéro.'; end if;
+  if v_kind not in ('deposit', 'debt') then raise exception 'Type de remboursement invalide.'; end if;
+
+  select * into v_row from public.customer_opening_balances where id = p_id and org_id = public.my_org() for update;
+  if not found then raise exception 'Solde d’ouverture introuvable.'; end if;
+
+  if v_kind = 'debt' then
+    if v_amount > coalesce(v_row.remaining_debt, 0) + 0.005 then
+      raise exception 'Le remboursement dépasse le solde restant de cette dette (%).', v_row.remaining_debt;
+    end if;
+    update public.customer_opening_balances
+    set remaining_debt = greatest(round(coalesce(remaining_debt, 0) - v_amount, 2), 0), updated_at = now(), version = coalesce(version, 1) + 1
+    where id = p_id and org_id = public.my_org();
+  else
+    if v_amount > coalesce(v_row.remaining_deposit, 0) + 0.005 then
+      raise exception 'Le remboursement dépasse le solde disponible de cet acompte (%).', v_row.remaining_deposit;
+    end if;
+    update public.customer_opening_balances
+    set remaining_deposit = greatest(round(coalesce(remaining_deposit, 0) - v_amount, 2), 0), updated_at = now(), version = coalesce(version, 1) + 1
+    where id = p_id and org_id = public.my_org();
+  end if;
+  return v_amount;
+end $function$
+;
+
 -- fonction create_customer_return(p_sale uuid, p_lines jsonb, p_note text, p_credit boolean, p_id uuid)
 CREATE OR REPLACE FUNCTION public.create_customer_return(p_sale uuid, p_lines jsonb, p_note text DEFAULT ''::text, p_credit boolean DEFAULT false, p_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
@@ -1893,8 +1991,15 @@ begin
   if v_advance > 0 then
     select * into v_deposit from public.customer_deposits
     where id = p_deposit_id and org_id = public.my_org() and customer_id = p_customer for update;
-    if not found then raise exception 'Acompte introuvable pour ce client.'; end if;
-    if v_advance > v_deposit.remaining then raise exception 'Le montant imputé dépasse le solde de l’acompte (%).', v_deposit.remaining; end if;
+    if found then
+      if v_advance > v_deposit.remaining then raise exception 'Le montant imputé dépasse le solde de l’acompte (%).', v_deposit.remaining; end if;
+    else
+      -- Acompte issu d’un solde d’ouverture (remaining_deposit) : accepté comme source d’imputation.
+      perform 1 from public.customer_opening_balances
+      where id = p_deposit_id and org_id = public.my_org() and customer_id = p_customer and remaining_deposit >= v_advance
+      for update;
+      if not found then raise exception 'Acompte introuvable pour ce client.'; end if;
+    end if;
   end if;
   sid := coalesce(p_id, gen_random_uuid());
   insert into sales(id, customer_id, customer_label, number, sold_at, usd_cdf, payment, paid, warehouse_id, vat_rate)
@@ -1909,9 +2014,17 @@ begin
     values (public.my_org(), sid, v_initial, coalesce(p_date,current_date), 'initial', auth.uid());
   end if;
   if v_advance > 0 then
-    update public.customer_deposits set remaining = remaining - v_advance where id = v_deposit.id;
-    insert into public.sale_payments(org_id, sale_id, amount, paid_at, kind, created_by, customer_deposit_id)
-    values (public.my_org(), sid, v_advance, coalesce(p_date,current_date), 'advance', auth.uid(), v_deposit.id);
+    if v_deposit.id is not null then
+      update public.customer_deposits set remaining = remaining - v_advance where id = v_deposit.id;
+      insert into public.sale_payments(org_id, sale_id, amount, paid_at, kind, created_by, customer_deposit_id)
+      values (public.my_org(), sid, v_advance, coalesce(p_date,current_date), 'advance', auth.uid(), v_deposit.id);
+    else
+      update public.customer_opening_balances
+      set remaining_deposit = remaining_deposit - v_advance, updated_at = now()
+      where id = p_deposit_id and org_id = public.my_org() and customer_id = p_customer;
+      insert into public.sale_payments(org_id, sale_id, amount, paid_at, kind, created_by)
+      values (public.my_org(), sid, v_advance, coalesce(p_date,current_date), 'advance', auth.uid());
+    end if;
   end if;
   return sid;
 end $function$
@@ -4883,6 +4996,26 @@ alter table public.customer_deposits alter column created_by set default auth.ui
 
 alter table public.customer_deposits alter column created_at set default now();
 
+alter table public.customer_opening_balances alter column id set default gen_random_uuid();
+
+alter table public.customer_opening_balances alter column org_id set default public.my_org();
+
+alter table public.customer_opening_balances alter column currency set default 'USD'::text;
+
+alter table public.customer_opening_balances alter column opening_debt set default 0;
+
+alter table public.customer_opening_balances alter column opening_deposit set default 0;
+
+alter table public.customer_opening_balances alter column remaining_debt set default 0;
+
+alter table public.customer_opening_balances alter column remaining_deposit set default 0;
+
+alter table public.customer_opening_balances alter column created_at set default now();
+
+alter table public.customer_opening_balances alter column updated_at set default now();
+
+alter table public.customer_opening_balances alter column version set default 1;
+
 alter table public.customer_return_lines alter column id set default gen_random_uuid();
 
 alter table public.customer_return_lines alter column org_id set default public.my_org();
@@ -5394,6 +5527,30 @@ alter table public.customer_deposits add constraint customer_deposits_check CHEC
 alter table public.customer_deposits add constraint customer_deposits_org_id_receipt_number_key UNIQUE (org_id, receipt_number);
 
 alter table public.customer_deposits add constraint customer_deposits_pkey PRIMARY KEY (id);
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_check CHECK (((remaining_debt >= (0)::numeric) AND (remaining_debt <= opening_debt)));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_check1 CHECK (((remaining_deposit >= (0)::numeric) AND (remaining_deposit <= opening_deposit)));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_check2 CHECK ((((opening_debt > (0)::numeric) AND (opening_deposit = (0)::numeric)) OR ((opening_deposit > (0)::numeric) AND (opening_debt = (0)::numeric))));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_currency_check CHECK ((currency = 'USD'::text));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT;
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_opening_debt_check CHECK ((opening_debt >= (0)::numeric));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_opening_deposit_check CHECK ((opening_deposit >= (0)::numeric));
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_org_id_customer_id_source_batch_key UNIQUE (org_id, customer_id, source_batch);
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_org_id_fkey FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE RESTRICT;
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_org_id_source_batch_source_refere_key UNIQUE (org_id, source_batch, source_reference);
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_pkey PRIMARY KEY (id);
+
+alter table public.customer_opening_balances add constraint customer_opening_balances_version_check CHECK ((version >= 1));
 
 alter table public.customer_return_lines add constraint customer_return_lines_pkey PRIMARY KEY (id);
 
@@ -6054,6 +6211,8 @@ alter table public.customer_deposit_counters enable row level security;
 
 alter table public.customer_deposits enable row level security;
 
+alter table public.customer_opening_balances enable row level security;
+
 alter table public.customer_return_lines enable row level security;
 
 alter table public.customer_returns enable row level security;
@@ -6302,6 +6461,12 @@ create policy customer_deposit_counters_read on public.customer_deposit_counters
   using ((org_id = my_org()));
 
 create policy customer_deposits_r on public.customer_deposits
+  as permissive
+  for select
+  to authenticated
+  using ((org_id = my_org()));
+
+create policy customer_opening_balances_r on public.customer_opening_balances
   as permissive
   for select
   to authenticated
@@ -7141,6 +7306,10 @@ grant execute on function public.default_warehouse() to authenticated;
 grant execute on function public.delete_company(p_org uuid, p_confirm text) to authenticated;
 
 grant execute on function public.delete_customer_deposit(p_id uuid) to authenticated;
+
+grant execute on function public.refund_customer_deposit(p_id uuid, p_amount numeric, p_note text) to authenticated;
+
+grant execute on function public.refund_customer_opening_balance(p_id uuid, p_amount numeric, p_kind text) to authenticated;
 
 grant execute on function public.delete_worker(p_worker uuid) to authenticated;
 

@@ -295,16 +295,25 @@ export async function render(main, c) {
       const row = $('#dlg .row'), ed = document.createElement('a');
       ed.className = 'ghost'; ed.href = c.editHref + p.id; ed.textContent = 'Modifier'; row.insertBefore(ed, row.firstChild);
     }
-    if (can(c.role, c.cancelCap) && !p.pending) {
-      const row = $('#dlg .row'), del = document.createElement('button');
-      del.type = 'button'; del.className = 'btn danger'; del.id = 'del'; del.textContent = 'Annuler la pièce';
-      row.insertBefore(del, row.firstChild);
-      del.onclick = async () => {
-        if (!del.dataset.ok) { del.dataset.ok = 1; del.textContent = 'Confirmer l’annulation ?'; return; }
-        del.disabled = true;
-        try { await db.delete(c.table, p.id); $('#dlg').close(); await load(); notify(navigator.onLine ? 'Pièce annulée.' : 'Annulation enregistrée sur cet appareil. Elle sera envoyée au retour du réseau.'); }
-        catch (x) { del.disabled = false; del.textContent = 'Annuler la pièce'; delete del.dataset.ok; notify('Annulation impossible : ' + x.message); }
-      };
+    if (can(c.role, c.cancelCap) && p.pending !== 'rejected') {
+      const hasCreditNote = c.table === 'sales' && (creditedOf(p) > 0 || Number(p.credit_notes_total || 0) > 0);
+      const row = $('#dlg .row');
+      if (hasCreditNote) {
+        const warn = document.createElement('p');
+        warn.className = 'muted';
+        warn.textContent = 'Cette facture a un avoir. Annulez d’abord l’avoir avant de supprimer la facture.';
+        row.insertBefore(warn, row.firstChild);
+      } else {
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'btn danger'; del.id = 'del'; del.textContent = 'Annuler la pièce';
+        row.insertBefore(del, row.firstChild);
+        del.onclick = async () => {
+          if (!del.dataset.ok) { del.dataset.ok = 1; del.textContent = 'Confirmer l’annulation ?'; return; }
+          del.disabled = true;
+          try { await db.delete(c.table, p.id); $('#dlg').close(); await load(); notify(navigator.onLine ? 'Pièce annulée.' : 'Annulation enregistrée sur cet appareil. Elle sera envoyée au retour du réseau.'); }
+          catch (x) { del.disabled = false; del.textContent = 'Annuler la pièce'; delete del.dataset.ok; notify('Annulation impossible : ' + x.message); }
+        };
+      }
     }
   };
   load();

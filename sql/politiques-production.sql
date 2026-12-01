@@ -1,5 +1,5 @@
 -- KaPya ERP — politiques RLS de production absentes du SQL versionné.
--- Généré le 2026-11-18 08:55 depuis sql/exports/2026-11-18/03-politiques.sql.
+-- Généré le 2026-12-01 07:55 depuis sql/exports/2026-11-18/03-politiques.sql.
 --
 -- Ces politiques existent DÉJÀ en production : ce fichier sert à versionner leur
 -- définition exacte, à la relire et à reconstruire un projet de test. Il n'est pas

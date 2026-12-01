@@ -24,7 +24,7 @@ export function localSelect(path, canonicalRows) {
     const i = pair.indexOf('=');
     return [pair.slice(0, i), decodeURIComponent(pair.slice(i + 1))];
   });
-  let cols = null, order = [], limit = null;
+  let cols = null, order = [], limit = null, offset = 0;
   const filters = [];
   for (const [key, value] of params) {
     if (key === 'select') {
@@ -36,7 +36,7 @@ export function localSelect(path, canonicalRows) {
         return { c: parts[0], desc: parts[1] === 'desc', relation: parts.length > 2 };
       });
     } else if (key === 'limit') limit = Number(value);
-    else if (key === 'offset') return undefined;
+    else if (key === 'offset') { const n = Number(value); if (!Number.isFinite(n) || n < 0) return undefined; offset = Math.floor(n); }
     else {
       if (key.includes('.')) return undefined; // filtre sur une relation : non simulé
       // is.null / is.true / is.false (et leur négation) : l'application injecte
@@ -80,6 +80,7 @@ export function localSelect(path, canonicalRows) {
     }
     return 0;
   });
+  if (offset) rows = rows.slice(offset);
   if (limit && Number.isFinite(limit) && limit > 0) rows = rows.slice(0, limit);
   if (cols) rows = rows.map(row => {
     const projected = {};

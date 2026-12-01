@@ -36,6 +36,17 @@ test('le rafraîchissement automatique garde l’ancien contenu affiché', () =>
   assert.match(refresh, /pendingData = false/);
 });
 
+test('le rejeu d’un rafraîchissement différé conserve le contenu déjà affiché', () => {
+  const refresh = source.slice(source.indexOf('async function refresh('), source.indexOf('// Après une écriture'));
+  assert.ok(refresh.includes('refresh({ keepContent });'), 'le rejeu différé ne doit pas retomber sur un rechargement complet');
+});
+
+test('une erreur pendant un rafraîchissement silencieux ne remplace pas le contenu affiché', () => {
+  const bloc = source.slice(source.indexOf('async function renderDashboard'), source.indexOf('// La période précédente'));
+  const catchBloc = bloc.slice(bloc.indexOf('} catch (error) {'), bloc.indexOf('} finally {'));
+  assert.ok(catchBloc.includes('if (!keepContent)'), 'seul un chargement initial pose le message d’erreur');
+});
+
 test('le repère reste discret et traduit', () => {
   assert.match(css, /#owner-refresh\.has-new/);
   assert.match(i18n, /'Actualiser · nouvelles données':/);

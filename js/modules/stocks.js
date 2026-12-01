@@ -125,7 +125,7 @@ export async function render(main, ctx) {
     const id = e.target.dataset.adj; if (!id) return;
     const a = rows.find(r => r.id === id);
     open(`Ajuster : ${esc(a.name)}`, `<p>Stock actuel : ${n(a.stock)} ${esc(a.unit)}</p>` + fld('qty', 'Variation (positive = entrée, négative = sortie)', 'number', 'step="any" required'),
-      v => { if (!+v.qty) throw new Error('Saisissez une variation différente de zéro.'); return db.insert('stock_moves', { article_id: id, qty: +v.qty, reason: 'adjustment', ...(stockWarehouse ? { warehouse_id: stockWarehouse } : {}) }); });
+      v => { if (!+v.qty) throw new Error('Saisissez une variation différente de zéro.'); return db.insert('stock_moves', { id: newId(), article_id: id, qty: +v.qty, reason: 'adjustment', ...(stockWarehouse ? { warehouse_id: stockWarehouse } : {}) }); });
   };
   load();
 }

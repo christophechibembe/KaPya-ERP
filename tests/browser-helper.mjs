@@ -66,6 +66,14 @@ export async function openBrowser(t) {
   const target = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
   const command = (method, params) => send(method, params, sessionId);
+  const on = (method, handler) => {
+    const listener = message => {
+      if (message.sessionId && message.sessionId !== sessionId) return;
+      if (message.method === method) handler(message.params);
+    };
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
   await command('Page.enable');
   const waitForLoad = () => new Promise(resolve => {
     const listener = message => {
@@ -86,7 +94,7 @@ export async function openBrowser(t) {
     }
   });
   return {
-    command, errors, requests, waitForLoad,
+    command, on, errors, requests, waitForLoad,
     async viewport(width, height) {
       await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     },

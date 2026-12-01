@@ -26,17 +26,32 @@ export async function render(main, ctx, params) {
     ].join(' ')).includes(query));
     // Un acompte n'est supprimable que s'il n'a encore servi à rien (jamais utilisé et
     // jamais rattaché à une facture) et s'il n'attend pas une synchronisation hors ligne.
-    const intact = r => Number(r.amount) > 0 && Number(r.remaining) >= Number(r.amount) - 0.005;
-    $('#deposit-table').innerHTML = visible.length ? `<table class="deposit-list"><thead><tr><th>Reçu</th><th>Date</th><th>Client</th><th class="r">Déposé</th><th class="r">Disponible</th><th>État</th><th></th></tr></thead><tbody>${visible.map(({ row: r, index: i }) => `<tr><td>${esc(r.receipt_number)}</td><td>${fr(r.received_at)}</td><td>${esc(r.customers?.name || '—')}</td><td class="r">${usdOnly(r.amount)}</td><td class="r"><b>${usdOnly(r.remaining)}</b></td><td>${r._offline_pending ? '<span class="pill warn">À synchroniser</span>' : Number(r.remaining) > 0.005 ? 'Disponible' : 'Utilisé'}</td><td><div class="table-actions"><button class="lnk action-detail" type="button" data-receipt="${i}">Voir le reçu</button>${deletable && !r._offline_pending && intact(r) ? `<button class="lnk danger" type="button" data-del="${i}">Supprimer</button>` : ''}</div></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${rows.length ? 'Aucun acompte ne correspond à cette recherche.' : 'Aucun acompte enregistré.'}</p>`;
+    const intact = r => Number(r.amount) > 0 && Number(r.remaining) >= Number(r.amount) - 0.005 && !r.is_opening;
+    $('#deposit-table').innerHTML = visible.length ? `<table class="deposit-list"><thead><tr><th>Reçu</th><th>Date</th><th>Client</th><th class="r">Déposé</th><th class="r">Disponible</th><th>État</th><th></th></tr></thead><tbody>${visible.map(({ row: r, index: i }) => `<tr><td>${esc(r.receipt_number)}</td><td>${fr(r.received_at)}</td><td>${esc(r.customers?.name || '—')}</td><td class="r">${usdOnly(r.amount)}</td><td class="r"><b>${usdOnly(r.remaining)}</b></td><td>${r._offline_pending ? '<span class="pill warn">À synchroniser</span>' : Number(r.remaining) > 0.005 ? 'Disponible' : 'Utilisé'}</td><td><div class="table-actions"><button class="lnk action-detail" type="button" data-receipt="${i}">Voir le reçu</button>${writable && !r._offline_pending && Number(r.remaining) > 0.005 ? `<button class="lnk" type="button" data-refund="${i}">Rembourser</button>` : ''}${deletable && !r._offline_pending && intact(r) ? `<button class="lnk danger" type="button" data-del="${i}">Supprimer</button>` : ''}</div></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${rows.length ? 'Aucun acompte ne correspond à cette recherche.' : 'Aucun acompte enregistré.'}</p>`;
   }
 
   async function load() {
     try {
-      [customers, rows, org] = await Promise.all([
+      const [customersList, deposits, orgRow, openings] = await Promise.all([
         db.select('customers', 'select=id,name,phone&order=name'),
         db.select('customer_deposits', 'select=id,receipt_number,customer_id,amount,remaining,received_at,created_at,customers(name,phone)&order=received_at.desc,created_at.desc'),
-        ownOrgRows('name,address,phone,email,tax_id,rc,logo,receipt_footer').then(r => r[0] || {})
+        ownOrgRows('name,address,phone,email,tax_id,rc,logo,receipt_footer').then(r => r[0] || {}),
+        // Soldes d'ouverture (acompagnements préexistants) : restes disponibles à partir de remaining_deposit.
+        db.select('customer_opening_balances', 'select=id,org_id,customer_id,source_batch,source_reference,opening_date,currency,opening_debt,opening_deposit,remaining_debt,remaining_deposit&order=opening_date.desc').catch(() => null)
       ]);
+      customers = customersList;
+      const names = Object.fromEntries((Array.isArray(customersList) ? customersList : []).map(c => [c.id, c.name]));
+      rows = deposits.map(r => ({ ...r, customers: { name: r.customers?.name || names[r.customer_id] || '—', phone: r.customers?.phone || '' } }));
+      // Les soldes d'ouverture passent dans la liste des acomptes disponibles (reçus préexistants).
+      for (const o of Array.isArray(openings) ? openings : []) {
+        if (Number(o.remaining_deposit) <= 0) continue;
+        rows.push({
+          id: o.id, receipt_number: o.source_reference || `OUV-${o.source_batch}`, customer_id: o.customer_id,
+          amount: Number(o.opening_deposit || 0), remaining: Number(o.remaining_deposit || 0), received_at: o.opening_date, created_at: o.opening_date,
+          customers: { name: names[o.customer_id] || '—', phone: '' }, source_batch: o.source_batch, source_reference: o.source_reference, is_opening: true
+        });
+      }
+      org = orgRow || {};
       drawDeposits();
     } catch (error) { $('#deposit-table').textContent = 'Chargement impossible : ' + error.message; }
   }
@@ -93,6 +108,30 @@ export async function render(main, ctx, params) {
     });
   }
 
+  function refund(row) {
+    let dialog = document.getElementById('deposit-refund-dlg');
+    if (!dialog) { dialog = document.createElement('dialog'); dialog.id = 'deposit-refund-dlg'; document.body.append(dialog); }
+    const max = Number(row.remaining || 0);
+    const body = `<p>Rembourser l’acompte <b>${esc(row.receipt_number)}</b> de ${esc(row.customers?.name || '—')}.</p>
+      <p class="muted">Solde disponible : <b>${money(max)}</b>. Le remboursement peut être partiel ou complet. Aucun mouvement de stock ni dépôt de caisse n’est créé.</p>
+      ${fld('amount', 'Montant à rembourser', 'number', `min="0.01" max="${max}" step="0.01" required value="${max.toFixed(2)}"`)}
+      ${fld('note', 'Note (optionnel)', 'text', 'maxlength="200" placeholder="Motif du remboursement"')}`;
+    openDialog(dialog, 'Rembourser un acompte', body, async values => {
+      if (!navigator.onLine) throw new Error('Connexion requise pour cette action.');
+      const amount = Number(values.amount);
+      if (!(amount > 0)) throw new Error('Le montant doit être supérieur à zéro.');
+      if (amount > max + 0.005) throw new Error('Le montant dépasse le solde disponible.');
+      if (row.is_opening) {
+        await db.rpc('refund_customer_opening_balance', { p_id: row.id, p_amount: amount, p_kind: 'deposit' });
+      } else {
+        await db.rpc('refund_customer_deposit', { p_id: row.id, p_amount: amount, p_note: values.note || '' });
+      }
+    }, async () => {
+      notify('Remboursement enregistré.', 'Acomptes');
+      await load();
+    });
+  }
+
   if (writable) $('#new-deposit').onclick = () => {
     const body = `<div><label for="deposit-customer-search">Rechercher un client</label><input id="deposit-customer-search" class="picker-search" type="search" placeholder="Nom ou téléphone…" autocomplete="off"><label for="deposit-customer">Client</label><select id="deposit-customer" name="customer" required><option value="">Choisir un client…</option>${customers.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.phone ? ` · ${esc(c.phone)}` : ''}</option>`).join('')}</select></div>`
       + fld('amount', 'Montant reçu', 'number', 'min="0.01" step="0.01" required')
@@ -136,6 +175,8 @@ export async function render(main, ctx, params) {
   $('#deposit-table').onclick = event => {
     const del = event.target.closest('[data-del]');
     if (del) return confirmDelete(rows[Number(del.dataset.del)]);
+    const ref = event.target.closest('[data-refund]');
+    if (ref) return refund(rows[Number(ref.dataset.refund)]);
     const button = event.target.closest('[data-receipt]');
     if (button) receipt(rows[Number(button.dataset.receipt)]);
   };
