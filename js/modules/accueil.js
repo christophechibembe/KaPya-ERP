@@ -413,7 +413,7 @@ export async function render(main, ctx) {
       }, refresh);
   }
 
-  async function renderDashboard() {
+  async function renderDashboard({ keepContent = false } = {}) {
     if (!alive()) return;
     const generation = ++dataGeneration;
     const periodValue = $('#owner-period').value;
@@ -440,10 +440,12 @@ export async function render(main, ctx) {
     const selectedShop = getShop();
     const cacheKeyFor = mode => displayCacheKey(mode, periodValue, from, to, selectedShop);
     const cached = readDash(cacheKeyFor(activeMode));
-    $('#owner-content').innerHTML = cached
-      ? `<p class="muted dash-stamp">Dernier affichage : ${esc(new Date(cached.at).toLocaleString('fr-FR'))} · mise à jour en cours…</p>${cached.html}`
-      : activeMode === 'classic' ? '<div class="card empty">Chargement des données…</div>' : renderModernLoading();
-    if (activeMode !== 'classic') $('#owner-content').setAttribute('aria-busy', 'true');
+    if (!keepContent) {
+      $('#owner-content').innerHTML = cached
+        ? `<p class="muted dash-stamp">Dernier affichage : ${esc(new Date(cached.at).toLocaleString('fr-FR'))} · mise à jour en cours…</p>${cached.html}`
+        : activeMode === 'classic' ? '<div class="card empty">Chargement des données…</div>' : renderModernLoading();
+      if (activeMode !== 'classic') $('#owner-content').setAttribute('aria-busy', 'true');
+    }
     const blocksReady = resolveBlocks();
     const nextDay = shiftDate(to, 1);
     const startInstant = new Date(`${from}T00:00:00`).toISOString();
@@ -801,14 +803,14 @@ export async function render(main, ctx) {
 
   // Un seul chargement à la fois ; une demande reçue pendant ce temps est rejouée dès la fin.
   let refreshing = false, queued = false;
-  async function refresh() {
+  async function refresh({ keepContent = false } = {}) {
     if (!alive()) return;
     if (refreshing) { queued = true; return; }
     refreshing = true;
     const scrollY = window.scrollY;
     const button = $('#owner-refresh');
     if (button) { button.disabled = true; setRefreshLabel('Actualisation…'); }
-    try { await renderDashboard(); }
+    try { await renderDashboard({ keepContent }); }
     finally {
       refreshing = false;
       pendingData = false;
@@ -840,13 +842,20 @@ export async function render(main, ctx) {
       dialog.addEventListener('close', () => { if (trigger.isConnected) trigger.focus({ preventScroll: true }); }, { once: true, signal });
     }
   });
-  // Une écriture ou une synchronisation signale seulement le bouton : c'est l'utilisateur
-  // qui décide quand actualiser. Le retour sur l'onglet après une longue absence
-  // rafraîchit encore (au-delà de 2 minutes), mais plus rien ne tourne en boucle.
-  const maybeRefresh = () => { if (!document.hidden && alive() && Date.now() - lastRefresh > 120000) refresh(); };
-  document.addEventListener('kp:sync', markPendingData, { signal });
+  // Après une écriture, tout le tableau de bord se rafraîchit, mais sans écran de
+  // chargement ni saut : l'ancien contenu reste affiché jusqu'aux nouveaux chiffres.
+  let debounce = 0;
+  const maybeRefresh = () => { if (!document.hidden && alive() && Date.now() - lastRefresh > 120000) refresh({ keepContent: true }); };
+  const scheduleRefresh = () => {
+    if (!lastRefresh) return;
+    markPendingData();
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { if (!document.hidden && alive()) refresh({ keepContent: true }); }, 500);
+  };
+  document.addEventListener('kp:sync', scheduleRefresh, { signal });
   document.addEventListener('visibilitychange', maybeRefresh, { signal });
   signal.addEventListener('abort', () => {
+    clearTimeout(debounce);
     if (main._dashToken === viewToken) {
       document.body.classList.remove('kp-dashboard-page');
       updateNavigationLabels('classic');
@@ -900,7 +909,7 @@ export async function render(main, ctx) {
   function bindControls() {
     $('#owner-period')?.addEventListener('change', setRangeControls);
     $('#owner-run')?.addEventListener('click', refresh);
-    $('#owner-refresh')?.addEventListener('click', refresh);
+    $('#owner-refresh')?.addEventListener('click', () => refresh());
     if (pendingData) paintPendingData();
     $('#owner-customize')?.addEventListener('click', openCustomizeDialog);
     $('#owner-mode')?.addEventListener('click', changePresentation);

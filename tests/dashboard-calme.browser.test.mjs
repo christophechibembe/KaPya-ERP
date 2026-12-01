@@ -1,4 +1,5 @@
-// Parcours navigateur : une écriture ne doit pas faire sauter le tableau de bord.
+// Parcours navigateur : après une écriture, le tableau se rafraîchit tout seul
+// sans afficher de squelette ni faire sauter la lecture.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -10,7 +11,7 @@ import { browserPath, openBrowser } from './browser-helper.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
-test('tableau de bord : une écriture ne reconstruit pas l’écran, l’utilisateur actualise quand il veut', { skip: !browserPath, timeout: 120000 }, async t => {
+test('tableau de bord : rafraîchissement automatique sans écran de chargement ni saut', { skip: !browserPath, timeout: 120000 }, async t => {
   const server = http.createServer(async (req, res) => {
     try {
       let pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -32,29 +33,28 @@ test('tableau de bord : une écriture ne reconstruit pas l’écran, l’utilisa
   })`);
   await until(`document.querySelector('#owner-content') && !document.querySelector('#owner-content').textContent.includes('Chargement')`);
 
-  const avant = await page.evaluate(`({
-    html: document.querySelector('#owner-content').innerHTML,
-    label: document.querySelector('#owner-refresh')?.textContent || '',
-    scroll: window.scrollY
-  })`);
-  assert.match(avant.label, /Actualiser/);
+  await page.evaluate(`window.scrollTo(0, 120)`);
+  const avant = await page.evaluate(`({ html: document.querySelector('#owner-content').innerHTML, scroll: window.scrollY })`);
 
-  // Une écriture réussie émet kp:sync : le tableau doit rester en place.
+  // Une écriture émet kp:sync : le tableau se recharge tout seul après 500 ms,
+  // mais le contenu affiché ne doit jamais être remplacé par un squelette.
   await page.evaluate(`document.dispatchEvent(new Event('kp:sync'))`);
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  const apres = await page.evaluate(`({
-    html: document.querySelector('#owner-content').innerHTML,
-    label: document.querySelector('#owner-refresh')?.textContent || '',
-    marque: document.querySelector('#owner-refresh')?.classList.contains('has-new') || false
+  const surveille = await page.evaluate(`new Promise(resolve => {
+    let squelette = false;
+    const end = Date.now() + 4000;
+    const tick = () => {
+      const text = document.querySelector('#owner-content')?.textContent || '';
+      if (/Chargement des donn|Chargement des chiffres|mise à jour en cours/.test(text)) squelette = true;
+      if (!document.querySelector('#owner-refresh')?.classList.contains('has-new') && Date.now() > end - 3500) return resolve({ squelette, text });
+      if (Date.now() > end) return resolve({ squelette, text });
+      setTimeout(tick, 20);
+    };
+    tick();
   })`);
-  assert.equal(apres.html, avant.html, 'le contenu ne doit pas être reconstruit sous les yeux de l’utilisateur');
-  assert.match(apres.label, /nouvelles données/, 'un repère discret doit inviter à actualiser');
-  assert.equal(apres.marque, true);
-
-  // L'utilisateur décide : le repère disparaît après son actualisation.
-  await page.evaluate(`document.querySelector('#owner-refresh').click()`);
-  await until(`!document.querySelector('#owner-refresh').classList.contains('has-new')`);
-  const final = await page.evaluate(`document.querySelector('#owner-refresh').textContent`);
-  assert.match(final, /Actualiser$/);
+  assert.equal(surveille.squelette, false, 'aucun écran de chargement ne doit apparaître');
+  assert.ok(surveille.text.length > 20, 'le contenu reste affiché pendant le rafraîchissement');
+  assert.equal(await page.evaluate(`document.querySelector('#owner-refresh').classList.contains('has-new')`), false, 'le repère disparaît après rafraîchissement');
+  assert.match(await page.evaluate(`document.querySelector('#owner-refresh').textContent`), /Actualiser$/);
+  assert.equal(await page.evaluate(`window.scrollY`), avant.scroll, 'la position de lecture est conservée');
   assert.equal(page.errors.filter(e => !/favicon/i.test(e)).length, 0);
 });

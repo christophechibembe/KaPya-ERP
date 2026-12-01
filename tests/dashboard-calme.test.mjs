@@ -1,6 +1,5 @@
-// Tableau de bord calme : plus de rafraîchissement automatique périodique ni à
-// chaque écriture ; un simple repère sur « Actualiser », et la position de lecture
-// est conservée quand l'utilisateur actualise lui-même.
+// Tableau de bord : rafraîchissement complet après une écriture, mais sans écran
+// de chargement ni saut de position (l'ancien contenu reste affiché jusque-là).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -18,25 +17,26 @@ test('aucune boucle de rafraîchissement ni rafraîchissement au focus', () => {
   assert.match(source, /Date\.now\(\) - lastRefresh > 120000/, 'retour d’onglet : au-delà de 2 minutes seulement');
 });
 
-test('une écriture signale le bouton sans reconstruire l’écran', () => {
-  assert.match(source, /document\.addEventListener\('kp:sync', markPendingData/, 'l’événement ne déclenche pas refresh()');
-  const mark = source.slice(source.indexOf('const markPendingData'), source.indexOf('const paintUpdated'));
-  assert.match(mark, /paintPendingData\(\)/);
-  const paint = source.slice(source.indexOf('const paintPendingData'), source.indexOf('const markPendingData'));
-  assert.match(paint, /setRefreshLabel\('Actualiser · nouvelles données'\)/);
-  assert.doesNotMatch(mark, /refresh\(/, 'aucun rechargement automatique');
-  assert.match(source, /if \(pendingData\) paintPendingData\(\)/, 'le repère survit à un changement de présentation');
+test('une écriture rafraîchit tout le tableau après un court délai', () => {
+  assert.match(source, /document\.addEventListener\('kp:sync', scheduleRefresh/, 'l’événement déclenche bien un rafraîchissement');
+  const plan = source.slice(source.indexOf('const scheduleRefresh'), source.indexOf("document.addEventListener('kp:sync'"));
+  assert.match(plan, /refresh\(\{ keepContent: true \}\)/);
+  assert.match(plan, /setTimeout\([\s\S]*500\)/, 'anti-rebond : une seule passe pour plusieurs écritures');
 });
 
-test('l’actualisation manuelle conserve la position de lecture', () => {
-  const refresh = source.slice(source.indexOf('async function refresh()'), source.indexOf('// Un écriture'));
+test('le rafraîchissement automatique garde l’ancien contenu affiché', () => {
+  assert.match(source, /async function renderDashboard\(\{ keepContent = false \}/);
+  const bloc = source.slice(source.indexOf('if (!keepContent) {'), source.indexOf('const blocksReady'));
+  assert.match(bloc, /innerHTML = cached/);
+  assert.match(bloc, /Chargement des données/);
+  const refresh = source.slice(source.indexOf('async function refresh('), source.indexOf('// Après une écriture'));
+  assert.match(refresh, /renderDashboard\(\{ keepContent \}\)/);
   assert.match(refresh, /const scrollY = window\.scrollY/);
   assert.match(refresh, /window\.scrollTo\(0, scrollY\)/);
   assert.match(refresh, /pendingData = false/);
-  assert.match(refresh, /classList\.remove\('has-new'\)/);
 });
 
-test('le repère est discret et traduit', () => {
+test('le repère reste discret et traduit', () => {
   assert.match(css, /#owner-refresh\.has-new/);
   assert.match(i18n, /'Actualiser · nouvelles données':/);
 });
