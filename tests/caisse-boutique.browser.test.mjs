@@ -122,6 +122,18 @@ test('clôture boutique : carte complète, totaux en direct et clôture facturie
   assert.match(apresSaisie.direct, /180,00 \$/);
   assert.match(apresSaisie.direct, /\+20,00 \$/, 'écart positif de 20 $');
 
+  const sansNote = await page.evaluate(`(async () => {
+    document.querySelector('[name=note]').value = '';
+    document.querySelector('form[data-shop-close]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return {
+      appel: window.__state.calls.some(c => c.name === 'save_shop_closure'),
+      erreur: document.querySelector('[data-shop-error]')?.textContent || ''
+    };
+  })()`);
+  assert.equal(sansNote.appel, false, 'un écart de 20 $ sans note ne doit pas être enregistré');
+  assert.match(sansNote.erreur, /Écart supérieur à 1 \$/);
+
   await page.evaluate(`(() => {
     document.querySelector('[name=note]').value = 'contrôle du soir';
     document.querySelector('form[data-shop-close]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -150,5 +162,6 @@ test('clôture boutique : carte complète, totaux en direct et clôture facturie
   })()`);
   assert.match(impression, /Clôture de caisse — Boutique Centre/);
   assert.match(impression, /Montant compté USD/);
+  assert.match(impression, /Mobile money/, 'le mobile money reste sur le ticket réimprimé');
   assert.deepEqual(page.errors, []);
 });

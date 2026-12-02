@@ -1,8 +1,8 @@
 # Traduction anglaise
 
-Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 10:45.
+Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 11:07.
 
-- Entrées du dictionnaire : **1796**
+- Entrées du dictionnaire : **1798**
 - Textes visibles repérés : **1863**
 - Traduits : **1863** (100.0 %)
 - Restant à traduire : **0**

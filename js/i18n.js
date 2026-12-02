@@ -171,7 +171,7 @@ const EN = {
   'Fonds initial en FC': 'Opening funds in CDF', 'Fonds initial en USD': 'Opening funds in USD',
   'Fond d’ouverture FC': 'Opening float CDF', 'Fond d’ouverture USD': 'Opening float USD',
   'Entrées de caisse': 'Cash in', 'Sorties enregistrées': 'Recorded cash out', 'Ventes au comptant': 'Cash sales',
-  'Dépôts clients reçus': 'Customer deposits received', 'Note': 'Note', 'Note sur l’écart ou la journée': 'Note on the difference or the day',
+  'Dépôts clients reçus': 'Customer deposits received', 'Note': 'Note', 'Note sur l’écart ou la journée': 'Note on the difference or the day', '(obligatoire si l’écart dépasse 1 $)': '(required if the difference exceeds $1)', 'Écart supérieur à 1 $ : expliquez la différence dans la note avant de clôturer.': 'Difference over $1: explain it in the note before closing.',
   'Enregistrer la clôture': 'Save the closing', 'Imprimer la clôture': 'Print the closing', 'Impression : ticket 80 mm': 'Print: 80 mm receipt',
   'Dans la fenêtre d’impression, choisissez votre imprimante de tickets 80 mm.': 'In the print dialog, choose your 80 mm receipt printer.',
   'Clôture de caisse · KaPya Digital': 'Cash closing · KaPya Digital', 'Clôture hors connexion': 'Offline closing',

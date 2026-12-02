@@ -42,7 +42,7 @@ export async function renderShopClosures(box, ctx, day) {
       const [summary, previous, mobile] = await Promise.all([
         db.rpc('cash_close_summary_shop', { p_day: businessDay, p_warehouse: shop.id }).catch(() => null),
         done ? Promise.resolve([]) : db.select('cash_closures_shop', `select=counted_usd,counted_fc,business_date&warehouse_id=eq.${shop.id}&business_date=lt.${businessDay}&order=business_date.desc&limit=1`).catch(() => []),
-        done ? Promise.resolve(null) : db.rpc('mobile_money_total', { p_day: businessDay, p_warehouse: shop.id }).catch(() => null)
+        db.rpc('mobile_money_total', { p_day: businessDay, p_warehouse: shop.id }).catch(() => null)
       ]);
       return { shop, done, summary, previous: previous[0] || null, mobile };
     }));
@@ -102,7 +102,7 @@ export async function renderShopClosures(box, ctx, day) {
       const form = `<form data-shop-close="${esc(shop.id)}" class="cash-form">
         <div class="cash-form-row"><div><label for="shop-open-usd-${esc(shop.id)}">Fonds initial en USD</label><input id="shop-open-usd-${esc(shop.id)}" name="opening_usd" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(openingUsd)}" required></div><div><label for="shop-open-fc-${esc(shop.id)}">Fonds initial en FC</label><input id="shop-open-fc-${esc(shop.id)}" name="opening_fc" type="number" min="0" step="1" inputmode="decimal" value="${esc(openingFc)}" required></div></div>
         <div class="cash-form-row"><div><label for="shop-count-usd-${esc(shop.id)}">Montant compté en USD</label><input id="shop-count-usd-${esc(shop.id)}" name="counted_usd" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(countedUsd)}" placeholder="0,00" required></div><div><label for="shop-count-fc-${esc(shop.id)}">Montant compté en FC</label><input id="shop-count-fc-${esc(shop.id)}" name="counted_fc" type="number" min="0" step="1" inputmode="decimal" value="${esc(countedFc)}" placeholder="0" required></div></div>
-        <label for="shop-note-${esc(shop.id)}">Note sur l’écart ou la journée <span class="muted">(facultatif)</span></label><textarea id="shop-note-${esc(shop.id)}" name="note" maxlength="500" rows="3" placeholder="Ex. différence vérifiée, dépense non encore enregistrée…">${esc(done?.note || '')}</textarea>
+        <label for="shop-note-${esc(shop.id)}">Note sur l’écart ou la journée <span class="muted">(obligatoire si l’écart dépasse 1 $)</span></label><textarea id="shop-note-${esc(shop.id)}" name="note" maxlength="500" rows="3" placeholder="Ex. différence vérifiée, dépense non encore enregistrée…">${esc(done?.note || '')}</textarea>
         <div class="cash-live-total" data-shop-live aria-live="polite"></div><p class="err" data-shop-error role="alert"></p>
         <div class="acts cash-actions"><span class="cash-print-format muted">Impression : ticket 80 mm</span><button class="ghost" type="button" data-shop-print>Imprimer</button><button class="btn" type="submit">${done ? 'Enregistrer la correction' : 'Clôturer la journée'}</button></div><p class="cash-print-hint">Dans la fenêtre d’impression, choisissez votre imprimante de tickets 80 mm.</p>
       </form>`;
@@ -206,11 +206,19 @@ export async function renderShopClosures(box, ctx, day) {
         errorBox.textContent = '';
         try {
           const f = new FormData(form);
+          const totals = totalsNow();
+          const note = String(f.get('note') || '').trim();
+          // Un écart important doit être expliqué avant d'être enregistré.
+          if (Math.abs(totals.difference) > 1 && !note) {
+            errorBox.textContent = 'Écart supérieur à 1 $ : expliquez la différence dans la note avant de clôturer.';
+            button.disabled = false;
+            return;
+          }
           await db.rpc('save_shop_closure', {
             p_day: businessDay, p_warehouse: item.shop.id,
             p_open_usd: Number(f.get('opening_usd') || 0), p_open_fc: Number(f.get('opening_fc') || 0),
             p_count_usd: Number(f.get('counted_usd') || 0), p_count_fc: Number(f.get('counted_fc') || 0),
-            p_note: String(f.get('note') || '').trim()
+            p_note: note
           });
           await renderShopClosures(box, ctx, businessDay);
         } catch (error) {
