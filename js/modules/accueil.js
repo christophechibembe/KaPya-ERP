@@ -171,7 +171,7 @@ export async function render(main, ctx) {
     const [shop] = shopId ? await db.select('warehouses', `select=id,name&id=eq.${shopId}`).catch(() => []) : [];
     const shopName = shop?.name || '';
     main.innerHTML = staffShell(activeMode, {
-      today, greet, modeLabel: DASHBOARD_MODE_LABELS[activeMode], shopName
+      today, greet, userName: greetProfile[0]?.full_name || '', modeLabel: DASHBOARD_MODE_LABELS[activeMode], shopName
     });
     main.querySelector('#owner-mode')?.addEventListener('click', async () => {
       // Même écran, même journée : on change uniquement la présentation.
@@ -216,14 +216,18 @@ export async function render(main, ctx) {
             : `<div class="tw"><table><thead><tr><th>Date</th><th>Opération</th><th>Référence / client</th><th class="r">Montant</th></tr></thead><tbody>${operationRows}</tbody></table></div>`)
           : `<p class="staff-activity-empty">Aucune vente ni aucun encaissement enregistré le ${fr(day)}.</p>`;
         const collected = cashTotal + receiptTotal;
+        const salesTotal = cashTotal + creditTotal;
         const modernHtml = staffContent(activeMode, {
-          dayLabel,
+          dayLabel, dayShort: day === today ? 'Aujourd’hui' : fr(day),
+          sales: usdOnly(salesTotal),
           cash: usdOnly(cashTotal), credit: usdOnly(creditTotal),
           receipt: usdOnly(receiptTotal), collected: usdOnly(collected),
-          counts: { cash: cashSales.length, credit: sales.length, receipt: receipts.length, all: operations.length },
+          counts: { cash: cashSales.length, credit: sales.length, receipt: receipts.length, sales: cashSales.length + sales.length, all: operations.length },
           rowsHtml
         });
         content.innerHTML = modernHtml || `<div class="owner-period-label">${dayLabel}</div><section class="kpis owner-kpis">${metric('Ventes cash', usdOnly(cashTotal), `${cashSales.length} facture(s) payée(s) comptant`, 'cash', 't-green')}${metric('Ventes à crédit', usdOnly(creditTotal), `${sales.length} facture(s) créée(s)`, 'sales', 't-blue')}${metric('Paiements de crédits reçus', usdOnly(receiptTotal), `${receipts.length} versement(s) encaissé(s)`, 'coins', 't-purple')}${metric('Total encaissé', usdOnly(collected), 'Ventes cash + paiements reçus', 'wallet', 't-orange')}</section><section class="card staff-activity"><div class="sec-head"><div><h2>Opérations du jour</h2><p class="muted">Factures et encaissements enregistrés le ${fr(day)}.</p></div><span class="staff-activity-count">${operations.length} opération(s)</span></div>${rowsHtml}</section>`;
+        const updated = main.querySelector('#staff-updated');
+        if (updated) updated.textContent = `Chiffres à jour · ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
       } catch (error) {
         if (token !== loadSeq) return;
         content.innerHTML = `<div class="card"><p class="err">Impossible de charger le résumé : ${esc(error.message)}</p></div>`;

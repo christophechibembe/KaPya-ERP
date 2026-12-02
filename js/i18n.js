@@ -99,7 +99,7 @@ const EN = {
   'Le reçu sera annulé et l’opération journalisée. Un acompte déjà utilisé ou déjà rattaché à une facture ne peut pas être supprimé.': 'The receipt will be cancelled and the action logged. A deposit that has already been used or linked to an invoice cannot be deleted.',
   // Tableau de bord : caisse du jour, indicateurs, personnalisation.
   'Vue de la performance et des mouvements de votre activité.': 'A view of your business performance and movements.',
-  'Activité du jour': 'Today’s activity', 'Résumé de caisse du jour': 'Today’s cash summary', 'Opérations de la journée': 'Today’s operations', 'Opérations du jour': 'Today’s operations', 'Les ventes et encaissements de votre boutique.': 'Your store’s sales and payments.',
+  'Activité du jour': 'Today’s activity', 'Résumé de caisse du jour': 'Today’s cash summary', 'Opérations de la journée': 'Today’s operations', 'Opérations du jour': 'Today’s operations', 'Ventes du jour': 'Today’s sales', 'Vue de votre activité du jour': 'Your activity today', 'Chiffres à jour · …': 'Figures updated · …', 'Les ventes et encaissements de votre boutique.': 'Your store’s sales and payments.',
   'Opérations de la période': 'Period operations', 'Votre activité commerciale : ventes, crédits et encaissements.': 'Your business activity: sales, credit and payments received.',
   'Aucune boutique ne vous est attribuée. Demandez au gérant de vous rattacher à une boutique pour afficher votre tableau de bord.': 'No store is assigned to you. Ask the manager to assign you to a store to display your dashboard.',
   'Aujourd’hui': 'Today', '7 derniers jours': 'Last 7 days', 'Ce mois': 'This month', 'Période personnalisée': 'Custom period',

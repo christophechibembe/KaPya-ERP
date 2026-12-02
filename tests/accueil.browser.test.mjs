@@ -578,6 +578,11 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
   await t.test('le facturier ne voit que les ventes du jour de sa boutique', async () => {
     await page.evaluate(`window.boot({ mode: 'modern_mobile', role: 'facturier' })`);
     await waitUntil(`document.querySelector('#staff-day') !== null && document.querySelector('.mdm-kpis') !== null`);
+    assert.equal(await page.evaluate(`document.querySelector('.mdm-brand img') !== null`), true, 'le logo KaPya est présent');
+    assert.match(await page.evaluate(`document.querySelector('.mdm-hello').textContent`), /Bonjour, Test/);
+    assert.equal(await page.evaluate(`document.querySelector('.mdm-new-sale').getAttribute('href')`), '#/vente');
+    assert.match(await page.evaluate(`document.querySelector('#staff-updated').textContent`), /Chiffres à jour · \d{2}:\d{2}/);
+    assert.match(await page.evaluate(`document.querySelector('.mdm-hero').textContent`), /Ventes du jour/);
     assert.equal(await page.evaluate(`document.querySelector('#staff-shop').textContent`), 'Dépôt principal');
     assert.equal(await page.evaluate(`document.querySelector('#staff-shop').tagName`), 'SPAN', 'la boutique est verrouillée');
     assert.equal(await page.evaluate(`document.querySelector('#staff-period') !== null`), false, 'aucune période agrégée');
