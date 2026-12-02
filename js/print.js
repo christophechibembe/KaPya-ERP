@@ -68,7 +68,7 @@ function ticketViaReceipt(d, fmt = '80') {
 function fullDocHtml(d, fmt) {
   if ((fmt === '80' || fmt === '85' || fmt === '55') && !d.transfer) return ticketViaReceipt(d, fmt).replace('<body onload="window.print()">', '<body>');
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Facture</title><style>' + SIZES[fmt].css +
-    '.plogo{display:block;max-width:34mm;max-height:18mm;object-fit:contain;margin:0 0 2mm}' +
+    '.plogo{display:block;max-width:55mm;max-height:30mm;object-fit:contain;margin:0 auto 3mm}' +
     '</style></head><body>' + invoiceHtml(d, fmt) + '</body></html>';
 }
 

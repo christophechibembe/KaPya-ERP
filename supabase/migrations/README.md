@@ -23,6 +23,9 @@ des noms (ordre alphabétique = ordre chronologique).
 | `20261126000000` | Suppression d'un acompte client (`delete_customer_deposit`) | appliquée en production le 26 novembre 2026 après sauvegarde ; droits vérifiés (anon refusé, `authenticated` autorisé, session exigée) |
 | `20261128000000` | Entrées de stock par un facturier autorisé (`can_receive_stock`, `create_purchase` en `SECURITY DEFINER`) | appliquée en production le 28 novembre 2026 après sauvegarde ; colonne, fonction, droits et politiques vérifiés |
 | `20261128000001` | Ajustement de stock par le facturier autorisé (`stock_moves_i` bornée à son dépôt) | appliquée en production le 28 novembre 2026 après sauvegarde |
+| `20261202000000` | Durcissement des ventes : politiques par boutique, `update_sale` en `SECURITY DEFINER`, contrôle des lignes, écritures directes fermées | appliquée en production le 2 décembre 2026 après validation en transaction annulée (RLS, prix, remise, suppression et stock vérifiés) |
+| `20261202000001` | Révocation des droits `anon` sur les séquences publiques | appliquée en production le 2 décembre 2026 ; 0 séquence accessible à `anon` |
+| `20261202000002` | Fermeture de l'exécution anonyme des nouvelles fonctions de vente et de remboursement | appliquée en production le 2 décembre 2026 ; 0 fonction de `public` exécutable par `anon` |
 
 Application contrôlée : `node scripts/appliquer-migration.mjs supabase/migrations/<fichier>.sql --confirmer`
 (jeton Supabase dans `%USERPROFILE%\.kapya\supabase-token.txt`). Sans jeton `sbp_`, ou avec

@@ -158,6 +158,19 @@ test('reçu : un logo fourni est imprimé et les textes sont échappés', () => 
   assert.match(html, /&lt;script&gt;/);
 });
 
+test('reçu : le logo est agrandi sur les tickets 80/85 et 55 mm', () => {
+  withVat(false, 0);
+  const base = {
+    org: { name: 'Entreprise test' }, logo: 'data:image/png;base64,AAAA',
+    number: 'FAC-LOGO', date: '17/11/2026', lines: [], total: 0, paid: 0,
+    money: value => value + ' $'
+  };
+  const ticket80 = receiptHtml({ ...base, paper: '80' });
+  assert.match(ticket80, /max-width: 40mm; max-height: 20mm/);
+  const ticket55 = receiptHtml({ ...base, paper: '55' });
+  assert.match(ticket55, /max-width: 32mm; max-height: 16mm/);
+});
+
 test('reçu à crédit : le reste dû est calculé sur le total et l’acompte', () => {
   withVat(false, 0);
   const html = receiptHtml({

@@ -59,7 +59,7 @@ export function receiptHtml({ org = {}, number = '', date = '', client = 'Client
   .copy { margin-top: 12px; font-size: 9px; font-weight: 400; color: #000; }
   .tot-stack { display: flex; flex-direction: column; align-items: flex-end; }
   .tot-stack small { font-size: 13px; font-weight: 700; }
-  img { max-width: 24mm; max-height: 10mm; }
+  img { display: block; margin: 0 auto 3px; object-fit: contain; max-width: ${paper === '55' ? '32mm' : '40mm'}; max-height: ${paper === '55' ? '16mm' : '20mm'}; }
 </style></head>
 <body>
   ${isDemo ? demoMark : ''}

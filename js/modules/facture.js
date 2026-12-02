@@ -205,7 +205,7 @@ export async function render(main, ctx, params) {
   }
   async function loadEdit() {
     let s;
-    try { [s] = await db.select('sales', `id=eq.${editId}&select=id,number,customer_id,customer_label,payment,paid,sold_at,sale_lines(article_id,qty,unit_price)`); }
+    try { [s] = await db.select('sales', `id=eq.${editId}&select=id,number,customer_id,customer_label,payment,paid,sold_at,sale_lines(article_id,qty,unit_price,discount_pct)`); }
     catch (error) {
       if (navigator.onLine) throw error;
       for (const key of (await ckeys()).filter(value => typeof value === 'string' && value.startsWith('/rest/v1/sales?'))) {
@@ -230,7 +230,7 @@ export async function render(main, ctx, params) {
     (s.sale_lines || []).forEach(l => {
       const a = arts.find(x => x.id === l.article_id); if (!a) return;
       orig[a.id] = (orig[a.id] || 0) + +l.qty;
-      lines.push({ article_id: a.id, sku: a.sku, name: a.name, unit: a.unit, qty: +l.qty, unit_price: +l.unit_price });
+      lines.push({ article_id: a.id, sku: a.sku, name: a.name, unit: a.unit, qty: +l.qty, unit_price: +l.unit_price, discount_pct: +l.discount_pct || 0 });
     });
   }
 
