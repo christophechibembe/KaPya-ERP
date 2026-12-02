@@ -1,10 +1,10 @@
 # Traduction anglaise
 
-Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 08:46.
+Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 10:45.
 
-- Entrées du dictionnaire : **1794**
-- Textes visibles repérés : **1865**
-- Traduits : **1865** (100.0 %)
+- Entrées du dictionnaire : **1796**
+- Textes visibles repérés : **1863**
+- Traduits : **1863** (100.0 %)
 - Restant à traduire : **0**
 
 La traduction fonctionne par correspondance exacte : un texte absent du dictionnaire
@@ -21,7 +21,7 @@ reste en français. Le mécanisme est dans `js/i18n.js` (aucune dépendance).
 | `js\auth.js` | 15 | 0 |
 | `js\bootstrap.js` | 5 | 0 |
 | `js\dashboard-modern.js` | 70 | 0 |
-| `js\dashboard-staff.js` | 11 | 0 |
+| `js\dashboard-staff.js` | 9 | 0 |
 | `js\demo-mode.js` | 1 | 0 |
 | `js\demo-ui.js` | 23 | 0 |
 | `js\global-search.js` | 2 | 0 |

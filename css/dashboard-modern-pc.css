@@ -150,6 +150,7 @@ body.kp-dashboard-page.dashboard-mode-pc main {
 
 .mdp-field > span { text-transform: uppercase; }
 .mdp-field select,
+.mdp-field input[type="date"],
 .mdp-filters .shop-pick select,
 .mdp-filters .owner-date input {
   min-height: 44px;
@@ -163,6 +164,7 @@ body.kp-dashboard-page.dashboard-mode-pc main {
 }
 
 .mdp-field select { min-width: 190px; }
+.mdp-field input[type="date"] { min-width: 190px; }
 /* Boutique verrouillée du facturier : une valeur lisible, sans choix possible. */
 .mdp-field .staff-shop-value {
   display: flex;

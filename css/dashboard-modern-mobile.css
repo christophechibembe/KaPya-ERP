@@ -161,6 +161,7 @@ body.kp-dashboard-page.dashboard-mode-mobile nav a.fab-m { display: none !import
 }
 
 .mdm-field select,
+.mdm-field input[type="date"],
 .mdm-filters .shop-pick select,
 .mdm-filters .owner-date input {
   width: 100%;
