@@ -27,18 +27,25 @@ test('une écriture rafraîchit tout le tableau après un court délai', () => {
 test('le rafraîchissement automatique garde l’ancien contenu affiché', () => {
   assert.match(source, /async function renderDashboard\(\{ keepContent = false \}/);
   const bloc = source.slice(source.indexOf('if (!keepContent) {'), source.indexOf('const blocksReady'));
-  assert.match(bloc, /innerHTML = cached/);
+  assert.match(bloc, /innerHTML = placeholder/);
   assert.match(bloc, /Chargement des données/);
   const refresh = source.slice(source.indexOf('async function refresh('), source.indexOf('// Après une écriture'));
   assert.match(refresh, /renderDashboard\(\{ keepContent \}\)/);
-  assert.match(refresh, /const scrollY = window\.scrollY/);
-  assert.match(refresh, /window\.scrollTo\(0, scrollY\)/);
   assert.match(refresh, /pendingData = false/);
 });
 
-test('le rejeu d’un rafraîchissement différé conserve le contenu déjà affiché', () => {
+test('la position de lecture est préservée sans la forcer pendant le chargement', () => {
+  // Le contenu n'est réécrit que s'il change, et la position est restaurée dans la
+  // même tâche que l'écriture : plus de window.scrollTo qui ramenait l'utilisateur
+  // en arrière s'il avait défilé pendant un chargement lent.
+  assert.match(source, /const paintContent = html =>/);
+  const paint = source.slice(source.indexOf('const paintContent = html =>'), source.indexOf('function setRangeControls'));
+  assert.match(paint, /if \(html === lastRenderedHtml && target\.childElementCount\) return;/);
+  assert.match(paint, /const y = window\.scrollY/);
+  assert.match(paint, /if \(window\.scrollY !== y\) window\.scrollTo\(0, y\)/);
   const refresh = source.slice(source.indexOf('async function refresh('), source.indexOf('// Après une écriture'));
-  assert.ok(refresh.includes('refresh({ keepContent });'), 'le rejeu différé ne doit pas retomber sur un rechargement complet');
+  assert.doesNotMatch(refresh, /window\.scrollTo\(0, scrollY\)/, 'aucun saut de défilement forcé dans refresh()');
+  assert.match(refresh, /while \(queued && alive\(\) && \+\+passes < 5\)/, 'le rejeu est borné, sans récursion');
 });
 
 test('une erreur pendant un rafraîchissement silencieux ne remplace pas le contenu affiché', () => {

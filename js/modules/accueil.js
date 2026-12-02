@@ -269,6 +269,20 @@ export async function render(main, ctx) {
     stamp.hidden = false;
     stamp.textContent = `Chiffres à jour · ${new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
   };
+  // Écrit le contenu seulement s'il change réellement. Réécrire un contenu identique
+  // remet le défilement à zéro et casse le focus : c'est ce qui donnait l'impression
+  // que le tableau de bord « se rechargeait tout le temps ». La position est restaurée
+  // dans la même tâche que l'écriture, donc l'utilisateur ne peut pas avoir défilé entre-temps.
+  let lastRenderedHtml = null;
+  const paintContent = html => {
+    const target = $('#owner-content');
+    if (!target) return;
+    if (html === lastRenderedHtml && target.childElementCount) return;
+    const y = window.scrollY;
+    target.innerHTML = html;
+    lastRenderedHtml = html;
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  };
 
   function setRangeControls() {
     const custom = $('#owner-period').value === 'custom';
@@ -435,15 +449,18 @@ export async function render(main, ctx) {
     } else if (periodValue !== 'today') {
       from = shiftDate(today, -6);
     }
-    if (from > to) { $('#owner-content').innerHTML = '<p class="notice">La date de début doit être antérieure à la date de fin.</p>'; return; }
+    if (from > to) { $('#owner-content').innerHTML = '<p class="notice">La date de début doit être antérieure à la date de fin.</p>'; lastRenderedHtml = null; return; }
     // Affichage immédiat du dernier résultat sauvegardé ; les chiffres réels remplacent ce contenu dès qu'ils arrivent.
     const selectedShop = getShop();
     const cacheKeyFor = mode => displayCacheKey(mode, periodValue, from, to, selectedShop);
     const cached = readDash(cacheKeyFor(activeMode));
     if (!keepContent) {
-      $('#owner-content').innerHTML = cached
+      const placeholder = cached
         ? `<p class="muted dash-stamp">Dernier affichage : ${esc(new Date(cached.at).toLocaleString('fr-FR'))} · mise à jour en cours…</p>${cached.html}`
         : activeMode === 'classic' ? '<div class="card empty">Chargement des données…</div>' : renderModernLoading();
+      const target = $('#owner-content');
+      if (target) target.innerHTML = placeholder;
+      lastRenderedHtml = null;
       if (activeMode !== 'classic') $('#owner-content').setAttribute('aria-busy', 'true');
     }
     const blocksReady = resolveBlocks();
@@ -466,7 +483,9 @@ export async function render(main, ctx) {
     const creditsPromise = db.select('sales', `${salesSelect}&payment=eq.credit${shopSalesFilter()}&order=sold_at.desc`);
     // Avoirs déjà émis : une créance doit être réduite du montant des avoirs, comme sur l'écran Crédits.
     const creditNotesPromise = db.select('credit_notes', 'select=sale_id,total_usd').catch(() => []);
-    const movesPromise = db.select('stock_moves', `select=id,qty,reason,created_at,articles(sku,name,unit)&created_at=gte.${encodeURIComponent(startInstant)}&created_at=lt.${encodeURIComponent(endInstant)}&order=created_at.desc`);
+    // Bloc facultatif : sans copie locale de cette table, le reste du tableau de bord
+    // doit quand même s'afficher (hors connexion notamment).
+    const movesPromise = db.select('stock_moves', `select=id,qty,reason,created_at,articles(sku,name,unit)&created_at=gte.${encodeURIComponent(startInstant)}&created_at=lt.${encodeURIComponent(endInstant)}&order=created_at.desc`).catch(() => []);
     const supplierPaymentsPromise = canSeeCosts ? db.select('purchase_payments', `select=id,amount,paid_at,purchases(number,suppliers(name))&paid_at=gte.${from}&paid_at=lt.${dayAfter(to)}&order=paid_at.asc`) : Promise.resolve([]);
     const expensesPromise = canSeeCosts ? db.select('business_expenses', `select=id,label,category,amount,paid_at&paid_at=gte.${from}&paid_at=lt.${dayAfter(to)}&order=paid_at.asc`) : Promise.resolve([]);
     // Encaissements : nécessaires au classique pour les coûts (admin) et aux présentations
@@ -742,7 +761,7 @@ export async function render(main, ctx) {
       const modernMobileHtml = renderModernContent(modernModel, 'modern_mobile');
       lastPayload = { classic: classicHtml, pc: modernPcHtml, mobile: modernMobileHtml, model: modernModel, source, generation, periodValue, from, to, shop: selectedShop };
       const html = activeMode === 'classic' ? classicHtml : activeMode === 'modern_pc' ? modernPcHtml : modernMobileHtml;
-      $('#owner-content').innerHTML = html;
+      paintContent(html);
       writeDash(cacheKeyFor(activeMode), html);
       lastRefresh = Date.now();
       paintUpdated(lastRefresh);
@@ -754,6 +773,7 @@ export async function render(main, ctx) {
         if (!keepContent) {
           $('#owner-content').innerHTML = activeMode === 'classic'
             ? `<div class="card"><p class="err">Chargement impossible : ${esc(error.message)}</p></div>` : renderModernFailure();
+          lastRenderedHtml = null;
           if (activeMode !== 'classic') lastPayload = null;
         }
       }
@@ -811,19 +831,24 @@ export async function render(main, ctx) {
     if (!alive()) return;
     if (refreshing) { queued = true; return; }
     refreshing = true;
-    const scrollY = window.scrollY;
     const button = $('#owner-refresh');
-    if (button) { button.disabled = true; setRefreshLabel('Actualisation…'); }
-    try { await renderDashboard({ keepContent }); }
-    catch { /* rafraîchissement silencieux : l’erreur est déjà gérée sans effacer l’écran */ }
-    finally {
+    try {
+      // Une demande reçue pendant un chargement est rejouée ici, sans récursion :
+      // une rafale d'écritures ne peut pas empiler les rafraîchissements.
+      let passes = 0;
+      do {
+        queued = false;
+        if (button) { button.disabled = true; setRefreshLabel('Actualisation…'); }
+        try { await renderDashboard({ keepContent }); }
+        catch { /* rafraîchissement silencieux : l’erreur est déjà gérée sans effacer l’écran */ }
+      } while (queued && alive() && ++passes < 5);
+    } finally {
       refreshing = false;
       pendingData = false;
-      // On restaure la position de lecture : un rafraîchissement ne doit pas
-      // renvoyer en haut de la page ni faire perdre le filtre en cours.
-      window.scrollTo(0, scrollY);
+      // La position de lecture est préservée au moment exact où le contenu est réécrit
+      // (voir paintContent). On ne force plus window.scrollTo ici : si l'utilisateur
+      // avait fait défiler pendant un chargement lent, il était ramené en arrière.
       if (button && button.isConnected) { button.disabled = false; setRefreshLabel('Actualiser'); button.classList.remove('has-new'); }
-      if (queued && alive()) { queued = false; refresh({ keepContent }); }
     }
   }
 
@@ -954,7 +979,7 @@ export async function render(main, ctx) {
     bindControls();
     fillGreeting();
     if (!payloadMatchesControls()) return;
-    $('#owner-content').innerHTML = activeMode === 'classic' ? lastPayload.classic : activeMode === 'modern_pc' ? lastPayload.pc : lastPayload.mobile;
+    paintContent(activeMode === 'classic' ? lastPayload.classic : activeMode === 'modern_pc' ? lastPayload.pc : lastPayload.mobile);
     if (lastRefresh) paintUpdated(lastRefresh);
   }
 

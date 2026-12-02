@@ -39,7 +39,9 @@ if (onlyVerify) {
 }
 
 run('Contrôle des versions', node, ['scripts/verifier-version.mjs']);
-run('Tests', node, ['--test', 'tests/*.test.mjs']);
+// Concurrence bornée : plusieurs parcours Chromium lancés en même temps se disputaient
+// le processeur et dépassaient leur délai sur les machines modestes (faux échecs).
+run('Tests', node, ['--test', '--test-concurrency=2', 'tests/*.test.mjs']);
 run('Sauvegarde du code', node, ['scripts/instantane.mjs']);
 
 const output = run('Préparation du dossier public', node, ['scripts/preparer-cloudflare.mjs'], { capture: true });

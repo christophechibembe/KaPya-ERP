@@ -67,6 +67,13 @@ const FN = { sales: 'create_sale', purchases: 'create_purchase', transfers: 'cre
 const INSERT_TABLE = { insert_customer: 'customers', insert_supplier: 'suppliers', insert_article: 'articles', insert_invitation: 'invitations' };
 const UPDATE_TABLE = { update_customer: 'customers', update_supplier: 'suppliers', update_article: 'articles' };
 
+// Délai au-delà duquel une requête est abandonnée. Sans cette limite, un réseau mobile
+// qui n'aboutit pas (ou une réponse qui ne se termine jamais) laisse le tableau de bord
+// sur « Chargement… » indéfiniment et bloque tous les rafraîchissements suivants.
+// Une lecture abandonnée est traitée comme une coupure réseau : la copie locale prend le relais.
+export let NET_TIMEOUT_MS = 20000;
+export const setNetworkTimeout = ms => { const value = Number(ms); NET_TIMEOUT_MS = Number.isFinite(value) && value > 0 ? value : 20000; };
+const WRITE_TIMEOUT_MS = 45000;
 async function raw(path, { method = 'GET', body, token, prefer } = {}) {
   if (CFG.demo) throw new Error('Connexion au serveur désactivée dans la démonstration.');
   // Content-Type seulement quand il y a un corps (les lectures GET n'en ont pas besoin)
@@ -74,16 +81,32 @@ async function raw(path, { method = 'GET', body, token, prefer } = {}) {
   if (body) h['Content-Type'] = 'application/json';
   if (token) h.Authorization = 'Bearer ' + token;
   if (prefer) h.Prefer = prefer;
-  let r;
-  try { r = await fetch(CFG.url + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined }); }
-  catch (e) {
-    // Indique la requête exacte qui a échoué (sans clé ni donnée) : utile pour diagnostiquer
+  const limit = method === 'GET' ? NET_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), limit) : 0;
+  try {
+    let r;
+    try { r = await fetch(CFG.url + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, signal: controller?.signal }); }
+    catch (e) {
+      // Indique la requête exacte qui a échoué (sans clé ni donnée) : utile pour diagnostiquer
+      const where = `${method} ${path.split('?')[0]}`;
+      const reason = controller?.signal.aborted ? `Délai dépassé (${Math.max(1, Math.round(limit / 1000))} s)` : e.message;
+      throw Object.assign(new TypeError(`${reason} — ${where}`), { cause: e, timeout: Boolean(controller?.signal.aborted) });
+    }
+    // Le corps peut lui aussi ne jamais se terminer : on lit avant de lever le délai.
+    const t = await r.text(); const d = t ? JSON.parse(t) : null;
+    if (!r.ok) throw Object.assign(new Error(d?.msg || d?.message || d?.error_description || 'Erreur ' + r.status), { status: r.status, code: d?.code });
+    return d;
+  } catch (e) {
+    // Erreur HTTP réelle : on la laisse passer telle quelle (elle porte son statut).
+    if (e?.status) throw e;
+    // Abandon, coupure ou réponse illisible : traité comme un problème réseau.
+    if (e?.timeout || e instanceof TypeError) throw e;
     const where = `${method} ${path.split('?')[0]}`;
     throw Object.assign(new TypeError(`${e.message} — ${where}`), { cause: e });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  const t = await r.text(); const d = t ? JSON.parse(t) : null;
-  if (!r.ok) throw Object.assign(new Error(d?.msg || d?.message || d?.error_description || 'Erreur ' + r.status), { status: r.status, code: d?.code });
-  return d;
 }
 async function refresh() {
   // En cas d'échec, la session n'est pas effacée ici : ensureToken peut d'abord reprendre
@@ -662,6 +685,9 @@ const OFFLINE_PATHS = {
   cash_closures: `/rest/v1/cash_closures?select=*&order=business_date.desc,closed_at.desc&limit=${HISTORY_LIMIT}`,
   cash_closures_shop: `/rest/v1/cash_closures_shop?select=*&order=business_date.desc,closed_at.desc&limit=${HISTORY_LIMIT}`,
   stock_lots: '/rest/v1/stock_lots?select=id,expiry_date,qty_left,article_id,warehouse_id,articles(name,sku,unit)&qty_left=gt.0&order=expiry_date.asc&limit=2000',
+  // Derniers mouvements de stock : le tableau de bord en affiche 8. Sans cette copie,
+  // une lecture hors connexion échouait et faisait tomber tout le tableau de bord.
+  stock_moves: `/rest/v1/stock_moves?select=id,article_id,warehouse_id,qty,reason,created_at,articles(sku,name,unit)&order=created_at.desc&limit=300`,
   // Copie interrogeable pour les écrans qui filtrent par dépôt (vente, facture, dépôts, transferts, exports).
   warehouse_stock: '/rest/v1/warehouse_stock?select=id,warehouse_id,article_id,qty,updated_at,articles(id,sku,name,unit,price_buy)',
   transfers: `/rest/v1/transfers?select=id,number,destination,moved_at,note,created_by,from_warehouse_id,to_warehouse_id,created_at,transfer_lines(qty,articles(sku,name,unit))&order=moved_at.desc,created_at.desc&limit=${HISTORY_LIMIT}`,
@@ -677,6 +703,7 @@ const OFFLINE_PATHS = {
 const PREFETCH = [
   // Lots en stock (sans filtre de date : le filtre se fait à l'écran, pour que la copie reste valable tous les jours)
   OFFLINE_PATHS.stock_lots,
+  OFFLINE_PATHS.stock_moves,
   `/rest/v1/articles?select=${ART_COLS}&order=name`,
   '/rest/v1/customers?select=*&order=name', '/rest/v1/suppliers?select=*&order=name',
   '/rest/v1/customers?select=id,name&order=name', '/rest/v1/suppliers?select=id,name&order=name',
@@ -789,11 +816,13 @@ export async function ensureInvoiceRange() {
 // de la copie locale, déjà ajusté par applyLocalStock() pour les opérations en file.
 export const offlineArticleTotals = rows => rows.map(r => ({ article_id: r.id, total: Number(r.stock) || 0 }));
 export async function selectArticlesWithTotal(qs) {
-  const rows = await db.select('articles', qs);
-  let tot;
-  try { tot = await db.rpc('article_total_stock', {}); }
-  catch { tot = offlineArticleTotals(rows); }
-  const m = new Map((Array.isArray(tot) ? tot : []).map(t => [t.article_id, Number(t.total) || 0]));
+  // Les deux lectures partent ensemble : sur un réseau lent, attendre le stock total
+  // après la liste doublait le temps d'affichage des produits.
+  const rowsPromise = db.select('articles', qs);
+  const totalsPromise = db.rpc('article_total_stock', {}).catch(() => null);
+  const [rows, tot] = await Promise.all([rowsPromise, totalsPromise]);
+  const list = Array.isArray(tot) ? tot : offlineArticleTotals(rows);
+  const m = new Map(list.map(t => [t.article_id, Number(t.total) || 0]));
   return rows.map(r => ({ ...r, stock: m.get(r.id) ?? Number(r.stock || 0) }));
 }
 // Une pièce de la file appartient au compte qui l'a créée. Après un changement
@@ -815,7 +844,7 @@ export async function syncNow({ force = false } = {}) {
   if (!takeSyncLock()) return 'locked';
   syncing = true;
   const lockToken = Number(localStorage.getItem(SYNC_LOCK_KEY) || 0);
-  let networkStop = false;
+  let networkStop = false, changed = false;
   markSyncStart();
   try {
     // Refus temporaires du serveur (indisponibilité, limite de débit, conflit) : on
@@ -835,10 +864,12 @@ export async function syncNow({ force = false } = {}) {
       if (it.status === 'sent') {
         await markQueuedChangeSynced(it).catch(() => {});
         await outboxDel(it.seq);
+        changed = true;
         emit();
       } else if (it.status === 'rejected' && it.swRollback) {
         await rollbackQueuedChange(it).then(() => reapplyLaterQueuedChanges(it)).catch(() => {});
         await outboxPut({ ...it, swRollback: false, rolledBack: true });
+        changed = true;
         emit();
       }
     }
@@ -849,12 +880,14 @@ export async function syncNow({ force = false } = {}) {
         // Mise à jour protégée par la version : aucune ligne modifiée = la fiche a changé ailleurs.
         if (isVersionConflict({ method: it.method, path: it.path, result })) throw conflictError();
         await outboxDel(it.seq); await markQueuedChangeSynced(it);
+        changed = true;
       }
       catch (e) {
         if (replayOutcome(e) === 'stop') { networkStop = true; break; }  // toujours hors ligne, ou session à renouveler
         const rejected = { ...it, status: 'rejected', statusCode: e.status, error: e.message,
           rejectedAt: Date.now(), retries: Number(it.retries || 0) + 1 };
         await outboxPut(rejected); // refusée par le serveur (stock, données)
+        changed = true;
         try { document.dispatchEvent(new CustomEvent('kp:rejected', { detail: { message: e.message } })); } catch {}
         await rollbackQueuedChange(rejected).then(() => reapplyLaterQueuedChanges(rejected)).catch(() => {});
       }
@@ -876,6 +909,7 @@ export async function syncNow({ force = false } = {}) {
         if (Array.isArray(arts)) await replaceArticles(arts).catch(() => {});
         localStorage.setItem('kp.lastSync', String(Date.now()));
         localStorage.setItem('kp.lastPrefetch', String(Date.now()));
+        changed = true;
         if (fullDue) {
           localStorage.setItem('kp.lastFull', String(Date.now()));
           localStorage.setItem('kp.historyDepthSynced', String(depth));
@@ -883,7 +917,9 @@ export async function syncNow({ force = false } = {}) {
       }
     }
   } catch (e) { if (isNet(e) || e?.status === 401) networkStop = true; /* hors ligne : on réessaiera */ }
-  finally { syncing = false; releaseSyncLock(lockToken); markSyncResult(networkStop); emit(); }
+  // N'émettre que si quelque chose a réellement changé : sinon chaque vérification
+  // périodique (toutes les 5 min) relançait inutilement tous les écrans ouverts.
+  finally { syncing = false; releaseSyncLock(lockToken); markSyncResult(networkStop); if (changed) emit(); }
   return 'done';
 }
 export const pendingFor = async table => (await outboxAll()).filter(it => mine(it) && it.fn === FN[table] && it.status !== 'sent');

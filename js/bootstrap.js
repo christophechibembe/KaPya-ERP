@@ -25,11 +25,19 @@ if(location.protocol==='file:')document.getElementById('root').innerHTML='<div c
 const splash = document.getElementById('splash-brief');
 if (splash) {
   const started = Date.now();
+  let hidden = false;
   const hideSplash = () => {
+    if (hidden) return;
+    hidden = true;
     const wait = Math.max(0, 1500 - (Date.now() - started));
     setTimeout(() => { splash.classList.add('done'); setTimeout(() => splash.remove(), 450); }, wait);
   };
-  if (document.readyState === 'complete') hideSplash(); else addEventListener('load', hideSplash);
+  // Ne jamais rester bloqué sur l'écran de chargement : cet écran est fixe et couvre
+  // toute la page (donc bloque le défilement). Sur un réseau lent, l'événement « load »
+  // peut tarder : on masque dès le DOM prêt, et au plus tard après 4 s dans tous les cas.
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', hideSplash, { once: true });
+  else hideSplash();
+  setTimeout(hideSplash, 4000);
 }
 if(!/^\/demo(?:\/|$)/.test(location.pathname) && 'serviceWorker' in navigator && location.protocol.startsWith('http'))addEventListener('load',()=>{
   const local = ['localhost','127.0.0.1'].includes(location.hostname);

@@ -37,7 +37,7 @@ test('le stock total hors ligne vient de la copie locale ajustée', () => {
   const rows = [{ id: 'a1', stock: 12 }, { id: 'a2', stock: 0 }];
   assert.deepEqual(offlineArticleTotals(rows), [{ article_id: 'a1', total: 12 }, { article_id: 'a2', total: 0 }]);
   const bloc = api.slice(api.indexOf('export async function selectArticlesWithTotal'), api.indexOf('// Une pièce de la file'));
-  assert.match(bloc, /catch \{ tot = offlineArticleTotals\(rows\); \}/);
+  assert.match(bloc, /offlineArticleTotals\(rows\)/);
 });
 
 test('stock visible aussi pour un facturier : stock lu en base + repli si article_total_stock est vide', () => {
