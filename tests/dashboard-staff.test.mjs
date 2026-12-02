@@ -94,7 +94,8 @@ test('l’écran du facturier filtre sur sa boutique et ne charge que la journé
   assert.match(source, /staffContent\(activeMode/, 'le contenu suit la présentation résolue');
   const branche = source.slice(source.indexOf("ctx?.role === 'facturier'"), source.indexOf('const classicPage'));
   assert.match(branche, /user_warehouses/, 'la boutique vient de user_warehouses, comme my_shop()');
-  assert.match(branche, /warehouse_id=eq\.\$\{shopId\}/, 'les ventes sont filtrées sur la boutique');
+  assert.match(branche, /classList\.add\('kp-dashboard-page'\)/, 'le facturier doit utiliser la coquille du tableau de bord');
+  assert.match(branche, /classList\.remove\('kp-dashboard-page'\)/, 'la coquille doit être rendue aux autres pages en quittant');  assert.match(branche, /warehouse_id=eq\.\$\{shopId\}/, 'les ventes sont filtrées sur la boutique');
   assert.match(branche, /sales\.warehouse_id=eq\.\$\{shopId\}/, 'les encaissements sont filtrés sur la boutique');
   assert.doesNotMatch(branche, /shopSelectHtml|Toutes les boutiques/, 'aucun sélecteur toutes boutiques');
   assert.doesNotMatch(branche, /staffPeriod|staff-period/, 'aucune période agrégée pour le facturier');

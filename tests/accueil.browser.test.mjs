@@ -579,6 +579,9 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     await page.evaluate(`window.boot({ mode: 'modern_mobile', role: 'facturier' })`);
     await waitUntil(`document.querySelector('#staff-day') !== null && document.querySelector('.mdm-kpis') !== null`);
     assert.equal(await page.evaluate(`document.querySelector('.mdm-brand img') !== null`), true, 'le logo KaPya est présent');
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.topbar')).display`), 'none',
+      'la barre globale ne doit pas manger la hauteur au-dessus du tableau de bord facturier');
+    assert.equal(await page.evaluate(`document.body.classList.contains('kp-dashboard-page')`), true);
     assert.match(await page.evaluate(`document.querySelector('.mdm-hello').textContent`), /Bonjour, Test/);
     assert.equal(await page.evaluate(`document.querySelector('.mdm-new-sale').getAttribute('href')`), '#/vente');
     assert.match(await page.evaluate(`document.querySelector('#staff-updated').textContent`), /Chiffres à jour · \d{2}:\d{2}/);

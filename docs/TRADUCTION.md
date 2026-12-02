@@ -1,6 +1,6 @@
 # Traduction anglaise
 
-Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 11:27.
+Rapport généré par `scripts/audit-i18n.mjs` le 2026-12-02 15:36.
 
 - Entrées du dictionnaire : **1801**
 - Textes visibles repérés : **1868**

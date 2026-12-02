@@ -159,6 +159,17 @@ export async function render(main, ctx) {
   // Le périmètre est explicitement filtré sur user_warehouses, comme my_shop() côté base,
   // et aucun sélecteur ne permet de sortir de cette boutique.
   if (ctx?.role === 'facturier') {
+    // Le tableau de bord facturier fait partie de la coquille moderne : sur mobile,
+    // sa propre en-tête remplace la barre globale (recherche, aide, cloche, taux,
+    // synchronisation, menu) qui gaspillait de la hauteur au-dessus de l'écran.
+    // La classe est retirée dès qu'on quitte le tableau de bord.
+    main._dashEvents?.abort();
+    const staffEvents = new AbortController();
+    main._dashEvents = staffEvents;
+    document.body.classList.add('kp-dashboard-page');
+    staffEvents.signal.addEventListener('abort', () => {
+      if (main._dashEvents === staffEvents) document.body.classList.remove('kp-dashboard-page');
+    });
     const greetProfile = await db.select('profiles', `select=org_id,full_name&id=eq.${session().uid}`).catch(() => []);
     const [greetOrg] = await db.select('organizations', `select=name&id=eq.${greetProfile[0]?.org_id}`).catch(() => []);
     const firstName = (greetProfile[0]?.full_name || '').trim().split(/\s+/)[0] || '';
