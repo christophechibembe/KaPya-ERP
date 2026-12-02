@@ -118,12 +118,13 @@ if (!browserPath) {
     const state = await page.evaluate(`(() => ({
       title: document.title,
       loginForm: !!document.querySelector('form'),
-      legalLinks: document.querySelectorAll('.auth-legal a').length,
+      legalLinks: [...document.querySelectorAll('.auth-legal a, .al-footer-links a')].map(a => a.getAttribute('href')).filter(Boolean),
       horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1
     }))()`);
     assert.equal(state.title, 'KaPya ERP');
     assert.ok(state.loginForm, 'Formulaire de connexion absent.');
-    assert.equal(state.legalLinks, 2, 'Liens guide et confidentialité absents de l’écran de connexion.');
+    assert.ok(state.legalLinks.some(href => href.startsWith('guide.html')), 'Lien guide absent de l’écran de connexion.');
+    assert.ok(state.legalLinks.includes('confidentialite.html'), 'Lien confidentialité absent de l’écran de connexion.');
     assert.equal(state.horizontalOverflow, false, 'Débordement horizontal sur l’écran de connexion.');
     console.log('Écran de connexion vérifié (titre, formulaire, liens légaux, largeur).');
     const requestStart = page.requests.length;

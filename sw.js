@@ -1,16 +1,23 @@
 // KaPya ERP — service worker : mise en cache de l'application (hors-ligne pour l'interface).
 // Les données (Supabase) ne sont JAMAIS mises en cache : elles passent toujours par le réseau.
-const VERSION = 'kapya-erp-1.50.36-build176';
+const VERSION = 'kapya-erp-1.50.37-build177';
 const SHELL = [
   './',
   './404.html',
   './assets/guide',
   './assets/kapya-dashboard-hero.jpg',
+  './assets/login/boutique-mode.webp',
+  './assets/login/logo-k.png',
+  './assets/login/logo-kapya-white.png',
+  './assets/login/marchande-or.webp',
+  './assets/login/quincaillerie.webp',
+  './assets/login/supermarche.webp',
   './assets/logo-dark.png',
   './assets/logo-k.png',
   './assets/logo.png',
   './assets/welcome-portrait.jpg',
   './css/theme.css',
+  './css/auth-login.css',
   './css/dashboard-modern-pc.css',
   './css/dashboard-modern-mobile.css',
   './css/demo.css',
