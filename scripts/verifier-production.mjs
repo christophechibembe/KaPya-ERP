@@ -29,6 +29,12 @@ const checks = [
   { url: '/js/dashboard-insights.mjs', status: 200, match: /relativeChange/ },
   { url: '/js/dashboard-modes.js', status: 200, absent: /mode === 'modern_pc' && screenWidth\(\)/ },
   { url: '/js/modules/accueil.js', status: 200, match: /const creditReceipts = customerPayments\.filter/ },
+  // Garde-fous des correctifs 1.50.27 : délai réseau, copie hors ligne des mouvements,
+  // contenu réécrit seulement s'il change, écran de démarrage borné.
+  { url: '/js/api.js', status: 200, match: /AbortController/ },
+  { url: '/js/api.js', status: 200, match: /stock_moves: `\/rest\/v1\/stock_moves/ },
+  { url: '/js/modules/accueil.js', status: 200, match: /const paintContent = html =>/ },
+  { url: '/js/bootstrap.js', status: 200, match: /setTimeout\(hideSplash, 4000\)/ },
   { url: '/css/dashboard-modern-pc.css', status: 200, match: /min-width: 768px/ },
   { url: '/css/dashboard-modern-mobile.css', status: 200, match: /min-width: 1200px/ },
   { url: '/app/js/dashboard-modern.js', status: 200, match: /renderModernContent/ },
@@ -54,14 +60,21 @@ const checks = [
   { url: '/sql/README.md', status: 404 }
 ];
 
-for (const check of checks) {
-  let response;
-  try {
-    response = await fetch(base + check.url, { signal: AbortSignal.timeout(20000) });
-  } catch {
-    response = await fetch(base + check.url, { signal: AbortSignal.timeout(20000) });
+// Le délai doit couvrir aussi la lecture du corps : sur une réponse lente, le corps
+// peut être coupé après les en-têtes et faire échouer une vérification pourtant saine.
+async function lire(url) {
+  let lastError;
+  for (let essai = 0; essai < 3; essai++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      return { response, text: await response.text() };
+    } catch (error) { lastError = error; }
   }
-  const text = await response.text();
+  throw lastError;
+}
+
+for (const check of checks) {
+  const { response, text } = await lire(base + check.url);
   assert.equal(response.status, check.status, `${check.url} → ${response.status} au lieu de ${check.status}`);
   if (check.match) assert.match(text, check.match, check.url);
   if (check.absent) assert.doesNotMatch(text, check.absent, check.url);

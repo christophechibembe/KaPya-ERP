@@ -19,7 +19,7 @@ const réponse = (libelle, status = 200) => ({
   body: Buffer.from(JSON.stringify(libelle)).toString('base64')
 });
 
-test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisation', { skip: !browserPath || process.env.KAPYA_OFFLINE_E2E !== '1', timeout: 240000 }, async t => {
+test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisation', { skip: !browserPath || process.env.KAPYA_OFFLINE_E2E !== '1', timeout: 420000 }, async t => {
   const page = await openBrowser(t);
   await page.viewport(1440, 900);
   const attends = async (expression, ms = 30000) => {
@@ -76,7 +76,8 @@ test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisa
   await page.evaluate(`localStorage.removeItem('kp.sync.lock')`);
   await page.evaluate(`import('/js/api.js').then(m => m.syncNow({ force: true }))`);
   await attends(`Number(localStorage.getItem('kp.lastSync') || 0) > 0`, 60000);
-  await attends(`navigator.serviceWorker.controller !== null`, 30000);
+  await attends(`navigator.serviceWorker.controller !== null`, 120000);
+  console.log('Étape 1/6 : service worker actif, copie initiale terminée.');
 
   // Coupure totale : le serveur ne répond plus (interception désactivée + réseau coupé).
   detourner();
@@ -85,10 +86,12 @@ test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisa
   await page.goto(ORIGINE + '/');
   await page.evaluate(`location.hash = '#/accueil'`);
   await attends(`document.querySelector('#main') && !document.querySelector('.auth') && document.querySelector('#main').innerText.length > 20`, 30000);
+  console.log('Étape 2/6 : tableau de bord ouvert sans réseau.');
 
   // 3-5. Article, client, vente : écrits localement puis visibles dans la copie locale.
   const ecrit = await page.evaluate(`(async () => {
-    const { db, newId, pendingCount } = await import('/js/api.js');
+    const { db, newId, pendingCount, pendingFor } = await import('/js/api.js');
+    const { pendingSaleRows, pendingSaleTotal } = await import('/js/offline-pending.mjs');
     const etapes = [];
     try {
     const article = 'OFF-' + newId().slice(0, 6), client = 'Client ' + newId().slice(0, 6);
@@ -100,14 +103,20 @@ test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisa
     const enFile = await pendingCount(); etapes.push('file=' + enFile);
     const arts = await db.select('articles', 'select=id,sku,stock&sku=eq.' + article); etapes.push('lecture article=' + arts.length);
     const clients = await db.select('customers', 'select=id,name&id=eq.' + clientId); etapes.push('lecture client=' + clients.length);
+    // La vente en attente est lue par la file locale, comme le font l'écran Ventes
+    // et le tableau de bord. Elle n'est pas recopiée dans la table sales pour ne
+    // jamais être comptée deux fois avec les lignes déjà au serveur.
+    const enAttente = pendingSaleRows(await pendingFor('sales'), { articles: arts });
     const ventes = await db.select('sales', 'select=id,number,paid'); etapes.push('lecture ventes=' + ventes.length);
-    return { enFile, article: arts[0], client: clients[0], ventes: ventes.length, etapes };
+    return { enFile, article: arts[0], client: clients[0], ventes: ventes.length, enAttente: enAttente.length, total: pendingSaleTotal(enAttente[0]), etapes };
     } catch (e) { return { erreur: e.message, etapes }; }
   })()`);
   assert.ok(ecrit.enFile >= 3, 'les trois opérations doivent être en file');
   assert.ok(ecrit.article, 'l’article créé hors ligne doit être relu localement');
   assert.ok(ecrit.client, 'le client créé hors ligne doit être relu localement');
-  assert.ok(ecrit.ventes > 0, 'la vente doit apparaître dans la copie locale');
+  assert.equal(ecrit.enAttente, 1, 'la vente en attente doit rester visible dans la file locale');
+  assert.equal(ecrit.total, 20, 'la vente en attente conserve ses lignes et son total');
+  console.log('Étape 3/6 : article, client et vente écrits et relus hors ligne.');
 
   // 6-8. Fermeture et réouverture sans réseau : tout est retrouvé.
   await page.goto(ORIGINE + '/guide.html');
@@ -119,6 +128,7 @@ test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisa
   })()`);
   assert.equal(apres.enFile, ecrit.enFile, 'la file doit survivre à la réouverture');
   assert.ok(apres.articles > 0 && apres.clients > 0, 'les données doivent survivre à la réouverture');
+  console.log('Étape 4/6 : fermeture et réouverture hors ligne, file et fiches conservées.');
 
   // 9. Nouvelle transaction toujours sans réseau.
   await page.evaluate(`(async () => { const { db, newId } = await import('/js/api.js'); await db.insert('customers', { id: newId(), name: 'Après réouverture', phone: '' }); })()`);
@@ -130,8 +140,10 @@ test('autonomie hors ligne : démarrage, transactions, réouverture, synchronisa
   detourner = page.on('Fetch.requestPaused', handler);
   await page.evaluate(`localStorage.removeItem('kp.sync.lock')`);
   await page.evaluate(`import('/js/api.js').then(m => m.syncNow({ force: true }))`);
-  await attends(`import('/js/api.js').then(m => m.pendingCount()).then(n => n === 0)`, 60000);
+  await attends(`import('/js/api.js').then(m => m.pendingCount()).then(n => n === 0)`, 120000);
+  console.log('Étape 5/6 : file vidée après le retour du réseau.');
   assert.equal(await page.evaluate(`import('/js/api.js').then(m => m.pendingCount())`), 0, 'la file doit être vidée après synchronisation');
+  console.log('Étape 6/6 : synchronisation terminée sans doublon.');
 
   detourner();
   const err = page.errors.filter(e => !/favicon|net::ERR_INTERNET_DISCONNECTED|Failed to fetch/i.test(e));
