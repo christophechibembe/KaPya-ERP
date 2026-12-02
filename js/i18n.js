@@ -100,6 +100,8 @@ const EN = {
   // Tableau de bord : caisse du jour, indicateurs, personnalisation.
   'Vue de la performance et des mouvements de votre activité.': 'A view of your business performance and movements.',
   'Activité du jour': 'Today’s activity', 'Résumé de caisse du jour': 'Today’s cash summary', 'Opérations de la journée': 'Today’s operations',
+  'Opérations de la période': 'Period operations', 'Votre activité commerciale : ventes, crédits et encaissements.': 'Your business activity: sales, credit and payments received.',
+  'Aucune boutique ne vous est attribuée. Demandez au gérant de vous rattacher à une boutique pour afficher votre tableau de bord.': 'No store is assigned to you. Ask the manager to assign you to a store to display your dashboard.',
   'Aujourd’hui': 'Today', '7 derniers jours': 'Last 7 days', 'Ce mois': 'This month', 'Période personnalisée': 'Custom period',
   'Période': 'Period', 'Période affichée :': 'Period shown:', 'Actualiser': 'Refresh', 'Actualisation…': 'Refreshing…', 'Actualiser · nouvelles données': 'Refresh · new data', 'Afficher': 'Show', 'Personnaliser': 'Customise',
   'Choisissez les blocs à afficher sur votre tableau de bord. Seuls les blocs autorisés pour votre rôle sont proposés.': 'Choose the blocks to show on your dashboard. Only blocks allowed for your role are offered.',

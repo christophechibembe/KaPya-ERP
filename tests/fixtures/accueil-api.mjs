@@ -1,5 +1,5 @@
 // API simulée pour le tableau de bord : aucune donnée réelle, aucun accès réseau.
-export const fixture = { sales: [], pendingSales: [], pendingPayments: [], expenses: [], payments: [], deposits: [], moves: [], blocks: null, calls: [], failTables: [], failBefore: null, holdBefore: null, pendingReads: [] };
+export const fixture = { sales: [], pendingSales: [], pendingPayments: [], expenses: [], payments: [], deposits: [], moves: [], blocks: null, calls: [], failTables: [], failBefore: null, holdBefore: null, pendingReads: [], warehouseId: 'w1' };
 
 export const session = () => ({ uid: 'dash-user' });
 export const pendingFor = async table => (table === 'sales' ? fixture.pendingSales.slice() : []);
@@ -19,7 +19,7 @@ export const localToday = () => {
 };
 
 export const resetDashboard = () => {
-  Object.assign(fixture, { sales: [], pendingSales: [], pendingPayments: [], expenses: [], payments: [], deposits: [], moves: [], blocks: null, calls: [], failTables: [], failBefore: null, holdBefore: null, pendingReads: [] });
+  Object.assign(fixture, { sales: [], pendingSales: [], pendingPayments: [], expenses: [], payments: [], deposits: [], moves: [], blocks: null, calls: [], failTables: [], failBefore: null, holdBefore: null, pendingReads: [], warehouseId: 'w1' });
 };
 
 export const addSale = (options = {}) => {
@@ -104,6 +104,7 @@ export const db = {
     if (fixture.holdBefore && startDate && startDate < fixture.holdBefore) await new Promise(resolve => fixture.pendingReads.push(resolve));
     if (table === 'profiles') return [{ org_id: 'o1', full_name: 'Test Admin' }];
     if (table === 'organizations') return [{ name: 'Entreprise test' }];
+    if (table === 'user_warehouses') return fixture.warehouseId ? [{ warehouse_id: fixture.warehouseId }] : [];
     if (table === 'warehouses') return [{ id: 'w1', name: 'Dépôt principal', is_default: true }];
     if (table === 'dashboard_preferences') return fixture.blocks ? [{ blocks: fixture.blocks }] : [];
     if (table === 'stock_moves') return structuredClone(fixture.moves);

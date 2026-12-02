@@ -177,6 +177,24 @@ body.kp-dashboard-page.dashboard-mode-mobile nav a.fab-m { display: none !import
   box-shadow: 0 4px 12px rgba(16, 29, 56, .06);
 }
 
+/* Boutique verrouillée du facturier : une valeur lisible, sans choix possible. */
+.mdm-field .staff-shop-value {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: .4rem .45rem;
+  border: 1px solid var(--mdm-line);
+  border-radius: 12px;
+  background: #F4F7FD;
+  color: var(--mdm-ink);
+  font-size: .8rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
 .mdm-filters .owner-date { flex: 1 1 100%; order: 1; }
 .mdm-filters .owner-date[hidden] { display: none; }
 
@@ -430,6 +448,16 @@ body.kp-dashboard-page.dashboard-mode-mobile nav a.fab-m { display: none !import
 .mdm-rows > div b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mdm-rows b.in { color: #0F8F47; }
 .mdm-rows b.out { color: #D62828; }
+
+/* Opérations du facturier : liste compacte plutôt qu'un tableau qui déborde. */
+.staff-ops { display: flex; flex-direction: column; }
+.staff-op { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; min-width: 0; padding: .7rem 0; border-top: 1px solid #EEF2F9; }
+.staff-op:first-child { border-top: 0; padding-top: .1rem; }
+.staff-op-main { display: flex; flex-direction: column; align-items: flex-start; gap: .18rem; min-width: 0; }
+.staff-op-main b { color: var(--mdm-ink); font-size: .88rem; overflow-wrap: anywhere; }
+.staff-op-side { flex: none; text-align: right; }
+.staff-op-side b { color: var(--mdm-ink); font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.staff-op-side span { display: block; margin-top: .2rem; color: var(--mdm-mute); font-size: .72rem; }
 
 /* Détails de la période */
 .mdm-body > .mdp-more {

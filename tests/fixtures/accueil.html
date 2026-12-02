@@ -27,11 +27,12 @@
     };
     tick();
   });
-  window.boot = async ({ mode, role = 'admin', blocks = null, period = '7', failTables = [], holdBefore = null } = {}) => {
+  window.boot = async ({ mode, role = 'admin', blocks = null, period = '7', failTables = [], holdBefore = null, warehouseId = 'w1' } = {}) => {
     fixture.pendingReads.splice(0).forEach(resolve => resolve());
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     localStorage.clear();
     resetDashboard();
+    fixture.warehouseId = warehouseId;
     fixture.blocks = blocks;
     fixture.failTables = failTables;
     fixture.holdBefore = holdBefore;

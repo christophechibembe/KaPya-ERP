@@ -4,7 +4,7 @@ import { esc, n, money, usdOnly, fcOnly, ico, openDialog, showDialog, fld, fmtDa
 import { listeOuErreur } from '../ui.js';
 import { can } from '../roles.js';
 import { resolveMode as resolveDashboardMode, applyMode as applyDashboardMode, nextMode as nextDashboardMode, setMode as setDashboardMode, MODE_LABELS as DASHBOARD_MODE_LABELS } from '../dashboard-modes.js';
-import { staffShell, staffContent } from '../dashboard-staff.js';
+import { staffShell, staffContent, staffPeriod } from '../dashboard-staff.js';
 import { renderModernPage, renderModernContent, renderModernLoading, renderModernFailure, renderModernDetail, bindModernInteractions, paintModernComparisons, PERIOD_LABELS as MODERN_PERIOD_LABELS } from '../dashboard-modern.js';
 import { previousPeriod, periodFigures, modernDetails } from '../dashboard-insights.mjs';
 import { creditBalance } from '../sale-math.js';
@@ -32,6 +32,8 @@ const DEFAULT_BLOCKS = {
   user: ['daily', 'kpi', 'charts', 'moves'],
 };
 const BLOCK_PREF_KEY = 'kp.dashboard.blocks';
+// Période choisie par le facturier, conservée pendant la session (changement de présentation).
+let staffPeriodValue = '7';
 // Résumé en français, calculé sans IA à partir des chiffres déjà affichés.
 function buildSummary(s) {
   const out = [];
@@ -155,7 +157,9 @@ export async function render(main, ctx) {
   // Résumé de caisse du jour (ventes cash, à crédit, versements) : visible par tous ceux qui voient les ventes.
   const canSeeDailySummary = can(ctx?.role, 'ventes.view');
 
-  // Les facturiers (équipe de vente/caisse) ne voient qu'un résumé journalier opérationnel.
+  // Les facturiers (équipe de vente/caisse) ne voient que l'activité de leur boutique.
+  // Le périmètre est explicitement filtré sur user_warehouses, comme my_shop() côté base,
+  // et aucun sélecteur ne permet de sortir de cette boutique.
   if (ctx?.role === 'facturier') {
     const greetProfile = await db.select('profiles', `select=org_id,full_name&id=eq.${session().uid}`).catch(() => []);
     const [greetOrg] = await db.select('organizations', `select=name&id=eq.${greetProfile[0]?.org_id}`).catch(() => []);
@@ -163,25 +167,48 @@ export async function render(main, ctx) {
     const who = firstName ? esc(firstName) : (ctx?.role === 'admin' ? 'patron' : '');
     const greetParts = [who ? `Bonjour ${who}` : '', greetOrg?.name ? `Bienvenue chez ${esc(greetOrg.name)}` : ''].filter(Boolean);
     const greet = greetParts.length ? `<p class="greet">${greetParts.join(' · ')}</p>` : '';
-    main.innerHTML = staffShell(activeMode, { today, greet, modeLabel: DASHBOARD_MODE_LABELS[activeMode] });
+    // Même source de vérité que public.my_shop() : une seule boutique par facturier.
+    const assignments = await db.select('user_warehouses', `select=warehouse_id&user_id=eq.${session().uid}`).catch(() => []);
+    const shopId = assignments[0]?.warehouse_id || '';
+    const [shop] = shopId ? await db.select('warehouses', `select=id,name&id=eq.${shopId}`).catch(() => []) : [];
+    const shopName = shop?.name || '';
+    main.innerHTML = staffShell(activeMode, {
+      today, greet, modeLabel: DASHBOARD_MODE_LABELS[activeMode],
+      period: staffPeriodValue, shopName
+    });
     main.querySelector('#owner-mode')?.addEventListener('click', async () => {
-      // Même écran, même journée : on change uniquement la présentation.
+      // Même écran, même période : on change uniquement la présentation.
       const applied = setDashboardMode(nextDashboardMode(), ctx?.id);
       await render(main, ctx);
       notify(`Présentation : ${DASHBOARD_MODE_LABELS[applied]}.`);
     });
-    const dayInput = main.querySelector('#staff-day');
     const content = main.querySelector('#staff-day-content');
-    const loadDay = async () => {
-      const day = dayInput.value || today;
-      const nextDay = shiftDate(day, 1);
+    const periodInput = main.querySelector('#staff-period');
+    const dayInput = main.querySelector('#staff-day');
+    let loadSeq = 0;
+    const load = async () => {
+      const token = ++loadSeq;
+      if (!shopId) {
+        content.innerHTML = '<div class="card empty">Aucune boutique ne vous est attribuée. Demandez au gérant de vous rattacher à une boutique pour afficher votre tableau de bord.</div>';
+        return;
+      }
+      const range = dayInput
+        ? { from: dayInput.value || today, to: dayInput.value || today, label: `Le ${fr(dayInput.value || today)}` }
+        : staffPeriod(periodInput?.value || staffPeriodValue, today);
+      if (periodInput) staffPeriodValue = range.period || periodInput.value;
+      const from = range.from;
+      const to = range.to;
+      const until = shiftDate(to, 1);
+      const rangeLabel = from === to ? `Résumé du ${fr(from)}` : `Du ${fr(from)} au ${fr(to)}`;
       content.innerHTML = '<div class="card empty">Chargement…</div>';
       try {
+        const shopFilter = `&warehouse_id=eq.${shopId}`;
         const [sales, cashSales, receipts] = await Promise.all([
-          db.select('sales', `select=id,number,customer_label,sold_at,payment,customers(name),sale_lines(qty,unit_price)&payment=eq.credit&sold_at=gte.${day}&sold_at=lt.${nextDay}&order=sold_at.desc`),
-          db.select('sales', `select=id,number,customer_label,sold_at,payment,customers(name),sale_lines(qty,unit_price)&payment=eq.cash&sold_at=gte.${day}&sold_at=lt.${nextDay}&order=sold_at.desc`),
-          db.select('sale_payments', `select=id,amount,paid_at,kind,sales(number,customer_label,customers(name))&paid_at=gte.${day}T00:00:00&paid_at=lt.${dayAfter(day)}T00:00:00&kind=in.(initial,payment)&order=paid_at.desc`)
+          db.select('sales', `select=id,number,customer_label,sold_at,payment,customers(name),sale_lines(qty,unit_price)&payment=eq.credit&sold_at=gte.${from}&sold_at=lt.${until}${shopFilter}&order=sold_at.desc`),
+          db.select('sales', `select=id,number,customer_label,sold_at,payment,customers(name),sale_lines(qty,unit_price)&payment=eq.cash&sold_at=gte.${from}&sold_at=lt.${until}${shopFilter}&order=sold_at.desc`),
+          db.select('sale_payments', `select=id,amount,paid_at,kind,sales!inner(number,customer_label,customers(name))&paid_at=gte.${from}T00:00:00&paid_at=lt.${until}T00:00:00&kind=in.(initial,payment)&sales.warehouse_id=eq.${shopId}&order=paid_at.desc`)
         ]);
+        if (token !== loadSeq || !content.isConnected) return;
         const creditTotal = sales.reduce((sum, sale) => sum + sumLines(sale.sale_lines, 'unit_price'), 0);
         const cashTotal = cashSales.reduce((sum, sale) => sum + sumLines(sale.sale_lines, 'unit_price'), 0);
         const receiptTotal = receipts.reduce((sum, receipt) => sum + Number(receipt.amount || 0), 0);
@@ -191,22 +218,34 @@ export async function render(main, ctx) {
           ...receipts.map(receipt => ({ date: receipt.paid_at, type: receipt.kind === 'initial' ? 'Versement initial' : 'Paiement de crédit', reference: receipt.sales?.number || '—', customer: receipt.sales?.customers?.name || receipt.sales?.customer_label || 'Client', amount: Number(receipt.amount || 0) }))
         ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
         const operationRows = operations.map(item => `<tr><td>${fr(item.date)}</td><td><span class="staff-activity-type">${esc(item.type)}</span></td><td><b>${esc(item.reference || '—')}</b><span class="staff-activity-client">${esc(item.customer)}</span></td><td class="r"><b>${usdOnly(item.amount)}</b></td></tr>`).join('');
+        const operationCards = operations.map(item => `<div class="staff-op"><div class="staff-op-main"><span class="staff-activity-type">${esc(item.type)}</span><b>${esc(item.reference || '—')}</b><span class="staff-activity-client">${esc(item.customer)}</span></div><div class="staff-op-side"><b>${usdOnly(item.amount)}</b><span>${fr(item.date)}</span></div></div>`).join('');
         const rowsHtml = operations.length
-          ? `<div class="tw"><table><thead><tr><th>Date</th><th>Opération</th><th>Référence / client</th><th class="r">Montant</th></tr></thead><tbody>${operationRows}</tbody></table></div>`
-          : '<p class="staff-activity-empty">Aucune vente ni aucun encaissement enregistré pour cette journée.</p>';
+          ? (activeMode === 'modern_mobile'
+            ? `<div class="staff-ops">${operationCards}</div>`
+            : `<div class="tw"><table><thead><tr><th>Date</th><th>Opération</th><th>Référence / client</th><th class="r">Montant</th></tr></thead><tbody>${operationRows}</tbody></table></div>`)
+          : `<p class="staff-activity-empty">Aucune vente ni aucun encaissement enregistré ${from === to ? `le ${fr(from)}` : `du ${fr(from)} au ${fr(to)}`}.</p>`;
+        const revenue = cashTotal + creditTotal;
+        const collected = cashTotal + receiptTotal;
         const modernHtml = staffContent(activeMode, {
-          dayLabel: fr(day), cash: usdOnly(cashTotal), credit: usdOnly(creditTotal),
-          receipt: usdOnly(receiptTotal), collected: usdOnly(cashTotal + receiptTotal),
-          counts: { cash: cashSales.length, credit: sales.length, receipt: receipts.length, all: operations.length },
+          periodLabel: range.label, rangeLabel,
+          revenue: usdOnly(revenue), cash: usdOnly(cashTotal), credit: usdOnly(creditTotal),
+          receipt: usdOnly(receiptTotal), collected: usdOnly(collected),
+          counts: { cash: cashSales.length, credit: sales.length, receipt: receipts.length, sales: sales.length + cashSales.length, all: operations.length },
           rowsHtml
         });
-        content.innerHTML = modernHtml || `<div class="owner-period-label">Résumé du ${fr(day)}</div><section class="kpis owner-kpis">${metric('Ventes cash', usdOnly(cashTotal), `${cashSales.length} facture(s) payée(s) comptant`, 'cash', 't-green')}${metric('Ventes à crédit', usdOnly(creditTotal), `${sales.length} facture(s) créée(s)`, 'sales', 't-blue')}${metric('Paiements de crédits reçus', usdOnly(receiptTotal), `${receipts.length} versement(s) encaissé(s)`, 'coins', 't-purple')}${metric('Total encaissé', usdOnly(cashTotal + receiptTotal), 'Ventes cash + paiements reçus', 'wallet', 't-orange')}</section><section class="card staff-activity"><div class="sec-head"><div><h2>Opérations de la journée</h2><p class="muted">Factures et encaissements enregistrés le ${fr(day)}.</p></div><span class="staff-activity-count">${operations.length} opération(s)</span></div>${rowsHtml}</section>`;
+        content.innerHTML = modernHtml || `<div class="owner-period-label">${rangeLabel}</div><section class="kpis owner-kpis">${metric('Ventes cash', usdOnly(cashTotal), `${cashSales.length} facture(s) payée(s) comptant`, 'cash', 't-green')}${metric('Ventes à crédit', usdOnly(creditTotal), `${sales.length} facture(s) créée(s)`, 'sales', 't-blue')}${metric('Paiements de crédits reçus', usdOnly(receiptTotal), `${receipts.length} versement(s) encaissé(s)`, 'coins', 't-purple')}${metric('Total encaissé', usdOnly(collected), 'Ventes cash + paiements reçus', 'wallet', 't-orange')}</section><section class="card staff-activity"><div class="sec-head"><div><h2>Opérations de la période</h2><p class="muted">Factures et encaissements enregistrés ${from === to ? `le ${fr(from)}` : `du ${fr(from)} au ${fr(to)}`}.</p></div><span class="staff-activity-count">${operations.length} opération(s)</span></div>${rowsHtml}</section>`;
       } catch (error) {
+        if (token !== loadSeq) return;
         content.innerHTML = `<div class="card"><p class="err">Impossible de charger le résumé : ${esc(error.message)}</p></div>`;
       }
     };
-    dayInput.addEventListener('change', loadDay);
-    await loadDay();
+    periodInput?.addEventListener('change', load);
+    dayInput?.addEventListener('change', load);
+    main.querySelector('#staff-refresh')?.addEventListener('click', event => {
+      event.currentTarget.closest('details')?.removeAttribute('open');
+      load();
+    });
+    await load();
     return;
   }
 

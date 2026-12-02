@@ -163,6 +163,23 @@ body.kp-dashboard-page.dashboard-mode-pc main {
 }
 
 .mdp-field select { min-width: 190px; }
+/* Boutique verrouillée du facturier : une valeur lisible, sans choix possible. */
+.mdp-field .staff-shop-value {
+  display: flex;
+  align-items: center;
+  min-width: 190px;
+  min-height: 44px;
+  padding: .45rem .75rem;
+  border: 1px solid var(--mdp-line);
+  border-radius: 12px;
+  background: #F4F7FD;
+  color: var(--mdp-ink);
+  font-size: .87rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
 .mdp-filters .owner-date input { min-width: 150px; }
 .mdp-filters .owner-date[hidden] { display: none; }
 

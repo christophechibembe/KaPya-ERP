@@ -575,6 +575,44 @@ test('Tableau de bord dans Chromium (données isolées)', { skip: !browserPath, 
     assert.deepEqual(page.errors, []);
   });
 
+  await t.test('le facturier garde sa boutique et retrouve le tableau de bord de la capture', async () => {
+    await page.evaluate(`window.boot({ mode: 'modern_mobile', role: 'facturier' })`);
+    await waitUntil(`document.querySelector('.mdm-hero') !== null && document.querySelector('#staff-period') !== null`);
+    assert.equal(await page.evaluate(`document.querySelector('#staff-shop').textContent`), 'Dépôt principal');
+    assert.equal(await page.evaluate(`document.querySelector('#staff-shop').tagName`), 'SPAN', 'la boutique est verrouillée');
+    assert.equal(await page.evaluate(`document.querySelector('#staff-period').value`), '7');
+    assert.equal(await page.evaluate(`document.querySelectorAll('#staff-period option').length`), 5);
+    let text = await page.evaluate(`document.querySelector('#staff-day-content').textContent`);
+    assert.match(text, /Chiffre d’affaires/);
+    assert.match(text, /25,00 \$/);
+    assert.match(text, /2 vente\(s\)/);
+    assert.doesNotMatch(text, /Bénéfice|Rentabilité/, 'aucune donnée de bénéfice');
+
+    // Une vente de la veille entre dans « 7 derniers jours » ; une vente d'une autre
+    // boutique reste invisible malgré la requête.
+    const yesterday = await page.evaluate(`(() => { const d = new Date(); d.setDate(d.getDate() - 1); return d.toLocaleDateString('sv-SE'); })()`);
+    await page.evaluate(`window.addSale({ qty: 1, unit: 30, soldAt: ${JSON.stringify(yesterday)} }); window.addSale({ qty: 1, unit: 50, payment: 'credit', warehouseId: 'w2' }); document.querySelector('#staff-refresh').click()`);
+    await waitUntil(`document.querySelector('#staff-day-content').textContent.includes('55,00 $')`);
+    text = await page.evaluate(`document.querySelector('#staff-day-content').textContent`);
+    assert.match(text, /3 vente\(s\)/);
+    assert.doesNotMatch(text, /50,00 \$/, 'la vente d’une autre boutique reste invisible');
+
+    await page.evaluate(`document.querySelector('#staff-period').value = 'today'; document.querySelector('#staff-period').dispatchEvent(new Event('change'))`);
+    await waitUntil(`!document.querySelector('#staff-day-content').textContent.includes('55,00 $') && document.querySelector('#staff-day-content').textContent.includes('25,00 $')`);
+    text = await page.evaluate(`document.querySelector('#staff-day-content').textContent`);
+    assert.match(text, /Aujourd’hui/);
+    assert.doesNotMatch(text, /30,00 \$/, 'la vente de la veille sort de la période du jour');
+  });
+
+  await t.test('un facturier sans boutique reçoit un message clair, sans chiffres', async () => {
+    await page.evaluate(`window.boot({ mode: 'modern_mobile', role: 'facturier', warehouseId: '' })`);
+    const text = await page.evaluate(`document.querySelector('#staff-day-content').textContent`);
+    assert.match(text, /Aucune boutique/);
+    assert.doesNotMatch(text, /\d+,\d\d \$/, 'aucun chiffre ne doit être inventé sans boutique');
+    assert.doesNotMatch(text, /Toutes les boutiques/);
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test('une boutique archivée ne met pas le tableau de bord à zéro', async () => {
     await page.evaluate(`window.boot({ mode: 'modern_pc' })`);
     assert.match(await page.evaluate('window.text()'), /25,00 \$/);
